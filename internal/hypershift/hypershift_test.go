@@ -49,7 +49,8 @@ var testAzureClusterArgs = []string{"create", "cluster", "azure",
 	"--infra-json", "/hosted/infra-output.yaml",
 	"--diagnostics-storage-account-type", "Managed",
 	"--external-dns-domain", "hyperctl.example.com",
-	"--annotations", "hypershift.openshift.io/pod-security-admission-label-override=baseline",
+	"--annotations", "example.com/first=1",
+	"--annotations", "example.com/second=2",
 	"--auto-node",
 	"--wait",
 	"--timeout", "45m0s",
@@ -407,5 +408,6 @@ func testAzureClusterParams(sshKey string) CreateAzureClusterParams {
 		SigningKeyFile:       "/azure/serviceaccount-signer.private",
 		InfraFile:            "/hosted/infra-output.yaml",
 		ExternalDNSDomain:    "hyperctl.example.com",
+		Annotations:          []string{"example.com/first=1", "example.com/second=2"},
 	}
 }

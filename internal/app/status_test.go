@@ -151,6 +151,27 @@ func TestStatusShowsIncompleteInstallation(t *testing.T) {
 	}
 }
 
+// TestStatusShowsNoInstallerLogOfIncompleteAKSCluster expects no log of an
+// incomplete installation, as AKS has no installer log.
+func TestStatusShowsNoInstallerLogOfIncompleteAKSCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.azure.createAKSClusterErr = errors.New("creating AKS cluster: quota exceeded")
+	if _, err := env.runErr(t, env.azureCreateArgs()...); err == nil {
+		t.Fatal("expected failing AKS creation to fail create")
+	}
+
+	out := env.run(t, "status")
+
+	if !regexp.MustCompile(`(?m)^  Phase:\s+Installing \(since .*\)$`).MatchString(out) {
+		t.Errorf("expected the installing phase, got:\n%s", out)
+	}
+	for _, unwanted := range []string{"Log:", "API:", ".openshift_install.log"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("expected no %q, got:\n%s", unwanted, out)
+		}
+	}
+}
+
 func TestStatusShowsHostedOnlyCleanupForIncompleteHostedInstallation(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.createClusterErr = errors.New("hypershift create cluster: exit status 1")

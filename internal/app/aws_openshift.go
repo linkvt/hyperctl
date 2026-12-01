@@ -119,11 +119,12 @@ func installMgmtCluster(ctx context.Context, p progress, deps Deps, dirs xdg.Dir
 	}
 
 	if err := clusters.begin(c, clusterRecord{
-		Platform:   platformAWS,
-		Release:    opts.Release,
-		Region:     opts.Region,
-		BaseDomain: opts.BaseDomain,
-		PullSecret: opts.PullSecret,
+		Platform:     platformAWS,
+		Distribution: distributionOpenShift,
+		Release:      opts.Release,
+		Region:       opts.Region,
+		BaseDomain:   opts.BaseDomain,
+		PullSecret:   opts.PullSecret,
 	}); err != nil {
 		return err
 	}

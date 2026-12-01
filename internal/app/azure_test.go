@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -195,8 +196,9 @@ func TestCreateAzureCreatesHostedCluster(t *testing.T) {
 		SigningKeyFile:       filepath.Join(env.home, ".local/share/hyperctl/azure/serviceaccount-signer.private"),
 		InfraFile:            filepath.Join(hostedDir, "infra-output.yaml"),
 		ExternalDNSDomain:    testAzureDNSZone,
+		Annotations:          []string{"hypershift.openshift.io/pod-security-admission-label-override=baseline"},
 	}
-	if got := single(t, env.hypershift.azureClusters).params; got != wantCluster {
+	if got := single(t, env.hypershift.azureClusters).params; !reflect.DeepEqual(got, wantCluster) {
 		t.Errorf("hypershift create cluster:\ngot:  %+v\nwant: %+v", got, wantCluster)
 	}
 	if got := readFile(t, filepath.Join(hostedDir, "kubeconfig")); !strings.Contains(got, "api.hosted.fake") {
@@ -300,6 +302,24 @@ func TestCreateAzureAddsOperatorToCluster(t *testing.T) {
 	record = readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-aks/cluster.yaml"))
 	if !strings.Contains(record, "hypershiftOperator: true") {
 		t.Errorf("expected the record to note the HyperShift operator, got:\n%s", record)
+	}
+}
+
+// TestCreateAzureRecordsDistributionOfManagementCluster expects the AKS
+// management cluster to be recorded as AKS and the hosted cluster to have no
+// distribution.
+func TestCreateAzureRecordsDistributionOfManagementCluster(t *testing.T) {
+	env := newTestEnv(t)
+
+	env.createAzureClusters(t)
+
+	mgmt := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/cluster.yaml"))
+	if !strings.Contains(mgmt, "distribution: aks") {
+		t.Errorf("expected the management cluster record to note the distribution, got:\n%s", mgmt)
+	}
+	hosted := readFile(t, filepath.Join(env.azureHostedDir(), "cluster.yaml"))
+	if strings.Contains(hosted, "distribution:") {
+		t.Errorf("expected the hosted cluster record to have no distribution, got:\n%s", hosted)
 	}
 }
 

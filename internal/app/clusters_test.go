@@ -97,16 +97,20 @@ func TestClusterStoreBeginRequiresFields(t *testing.T) {
 	}{
 		"OpenShift management cluster": {
 			cluster: managementCluster("mgmt"),
-			record:  clusterRecord{Platform: platformAWS, PullSecret: "/pull-secret.json"},
+			record:  clusterRecord{Platform: platformAWS, Distribution: distributionOpenShift, PullSecret: "/pull-secret.json"},
 		},
 		"OpenShift management cluster without pull secret": {
 			cluster:   managementCluster("mgmt"),
-			record:    clusterRecord{Platform: platformAWS},
+			record:    clusterRecord{Platform: platformAWS, Distribution: distributionOpenShift},
 			wantError: "management cluster mgmt needs the pull secret",
+		},
+		"EKS management cluster": {
+			cluster: managementCluster("mgmt"),
+			record:  clusterRecord{Platform: platformAWS, Distribution: distributionEKS},
 		},
 		"AKS management cluster": {
 			cluster: managementCluster("mgmt"),
-			record:  clusterRecord{Platform: platformAzure},
+			record:  clusterRecord{Platform: platformAzure, Distribution: distributionAKS},
 		},
 		"AWS hosted cluster": {
 			cluster: hostedCluster("mgmt", "workload"),

@@ -105,11 +105,10 @@ type CreateAzureClusterParams struct {
 	InfraFile      string
 	// ExternalDNSDomain holds the records of the control plane endpoints.
 	ExternalDNSDomain string
+	// Annotations are set on the hosted cluster as key=value, each as its own
+	// flag in order.
+	Annotations []string
 }
-
-// podSecurityOverride lets the control plane pods run on AKS, which enforces
-// the restricted pod security level by default.
-const podSecurityOverride = "hypershift.openshift.io/pod-security-admission-label-override=baseline"
 
 // CreateAzureCluster creates an Azure hosted cluster with AutoNode on an AKS
 // management cluster and waits until it is available.
@@ -129,11 +128,15 @@ func (c CLI) CreateAzureCluster(ctx context.Context, p CreateAzureClusterParams)
 		"--infra-json", p.InfraFile,
 		"--diagnostics-storage-account-type", "Managed",
 		"--external-dns-domain", p.ExternalDNSDomain,
-		"--annotations", podSecurityOverride,
+	}
+	for _, annotation := range p.Annotations {
+		args = append(args, "--annotations", annotation)
+	}
+	args = append(args,
 		"--auto-node",
 		"--wait",
 		"--timeout", createClusterTimeout.String(),
-	}
+	)
 	if p.SSHKey != "" {
 		args = append(args, "--ssh-key", p.SSHKey)
 	} else {

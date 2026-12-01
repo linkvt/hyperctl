@@ -20,15 +20,6 @@ const (
 	defaultAzureLocation   = "westus3"
 )
 
-// hypershiftCRDs are the CRDs the HyperShift operator needs that an AKS
-// cluster lacks.
-var hypershiftCRDs = []string{
-	"https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/main/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml",
-	"https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/main/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml",
-	"https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/main/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml",
-	"https://raw.githubusercontent.com/openshift/api/6bababe9164ea6c78274fd79c94a3f951f8d5ab2/route/v1/zz_generated.crd-manifests/routes.crd.yaml",
-}
-
 // AzureAccount are the Azure operations hyperctl uses, with the credentials
 // of the Azure CLI login. Deleting a missing resource is not an error.
 type AzureAccount interface {
@@ -235,18 +226,9 @@ func (r *azureCreate) installOperator(ctx context.Context, p progress, hs Hypers
 // installAzureOperator installs the HyperShift operator with External DNS,
 // after adding the CRDs it expects from an OpenShift cluster.
 func installAzureOperator(ctx context.Context, p progress, cluster ClusterAPI, hs Hypershift, kubeconfig string, opts createOptions, shared azureShared) error {
-	err := p.wait(ctx, "Applying the Prometheus and Route CRDs", func(ctx context.Context) error {
-		for _, url := range hypershiftCRDs {
-			if err := cluster.ApplyServerSide(ctx, kubeconfig, url); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := applyHypershiftCRDs(ctx, p, cluster, kubeconfig); err != nil {
 		return err
 	}
-	p.done("Applied the Prometheus and Route CRDs")
 
 	start := time.Now()
 	if err := hs.InstallAzure(ctx, hypershift.InstallAzureParams{

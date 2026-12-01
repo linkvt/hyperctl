@@ -64,7 +64,9 @@ func runStatus(ctx context.Context, cmd *cli.Command, cluster ClusterAPI, w io.W
 	field(w, "HyperShift", operator)
 	switch {
 	case mgmt.record.Phase != phaseInstalled:
-		field(w, "Log", filepath.Join(sel.store.installDir(mgmt.clusterRef), ".openshift_install.log"))
+		if mgmt.record.distribution() == distributionOpenShift {
+			field(w, "Log", filepath.Join(sel.store.installDir(mgmt.clusterRef), ".openshift_install.log"))
+		}
 	case ready:
 		field(w, "API", "reachable")
 		field(w, "Kubeconfig", kubeconfig)

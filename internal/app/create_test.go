@@ -611,6 +611,24 @@ func TestCreateSetupStandaloneSkipsHosting(t *testing.T) {
 	}
 }
 
+// TestCreateRecordsDistributionOfManagementCluster expects the OpenShift
+// management cluster to be recorded as OpenShift and the hosted cluster to
+// have no distribution.
+func TestCreateRecordsDistributionOfManagementCluster(t *testing.T) {
+	env := newTestEnv(t)
+
+	env.createClusters(t)
+
+	mgmt := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/cluster.yaml"))
+	if !strings.Contains(mgmt, "distribution: openshift") {
+		t.Errorf("expected the management cluster record to note the distribution, got:\n%s", mgmt)
+	}
+	hosted := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-workload/cluster.yaml"))
+	if strings.Contains(hosted, "distribution:") {
+		t.Errorf("expected the hosted cluster record to have no distribution, got:\n%s", hosted)
+	}
+}
+
 func TestCreateRejectsFlagsOfOtherSetups(t *testing.T) {
 	tests := map[string]struct {
 		args    []string
