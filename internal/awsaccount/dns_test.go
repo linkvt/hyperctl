@@ -93,6 +93,32 @@ func TestPublicZoneID(t *testing.T) {
 	}
 }
 
+func TestWithShortNegativeCaching(t *testing.T) {
+	tests := map[string]struct {
+		soa     string
+		want    string
+		wantErr bool
+	}{
+		"Route53 default":  {soa: "ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 86400", want: "ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 60"},
+		"already short":    {soa: "ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 7 7200 900 1209600 60", want: "ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 7 7200 900 1209600 60"},
+		"extra whitespace": {soa: " ns-1.awsdns-01.org.  awsdns-hostmaster.amazon.com. 1 7200 900 1209600 86400 ", want: "ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 60"},
+		"missing field":    {soa: "ns-1.awsdns-01.org. awsdns-hostmaster.amazon.com. 1 7200 900 1209600", wantErr: true},
+		"empty":            {wantErr: true},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := withShortNegativeCaching(tc.soa)
+
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("got error %v, want error %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSelectClusterRecords(t *testing.T) {
 	record := func(name string, recordType r53types.RRType) r53types.ResourceRecordSet {
 		return r53types.ResourceRecordSet{Name: aws.String(name), Type: recordType}

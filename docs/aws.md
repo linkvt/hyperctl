@@ -23,7 +23,7 @@ On AWS, hyperctl installs OpenShift clusters with `openshift-install`, creates E
 | EKS cluster with Auto Mode and a default StorageClass `gp3-csi` | `<name>` | always |
 | Public Route53 zone, delegated from the base domain with an NS record | `<name>.<base-domain>` | with HyperShift |
 
-The Route53 zone holds the API endpoints of the hosted clusters of the management cluster. `destroy` deletes it with the cluster, after the hosted clusters, without asking again. If a zone with that name is left from a cluster that hyperctl doesn't know, `create` deletes it once you confirm, see [DNS leftovers](troubleshooting.md#dns-leftovers-on-aws).
+The Route53 zone holds the API endpoints of the hosted clusters of the management cluster. `create` sets the negative caching time of its SOA record to 60 seconds, so that resolvers that looked up an endpoint before External DNS created it retry after a minute instead of 15. `destroy` deletes it with the cluster, after the hosted clusters, without asking again. If a zone with that name is left from a cluster that hyperctl doesn't know, `create` deletes it once you confirm, see [DNS leftovers](troubleshooting.md#dns-leftovers-on-aws).
 
 Besides the IAM user that creates the cluster, the IAM role `<account-id>-admin`, if the account has it, gets cluster admin access, e.g. to use the EKS console after logging in with the SAML role. Access ends with the cluster.
 

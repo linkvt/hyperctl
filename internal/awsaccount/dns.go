@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -13,8 +14,17 @@ import (
 	"github.com/google/uuid"
 )
 
-// delegationTTL is the TTL in seconds of the NS record that delegates a zone.
-const delegationTTL = 300
+const (
+	// delegationTTL is the TTL in seconds of the NS record that delegates a
+	// zone.
+	delegationTTL = 300
+	// negativeCachingSeconds is the minimum field of the SOA record of the
+	// zones hyperctl creates. Resolvers cache a missing record for the
+	// smaller of it and the SOA TTL, Route53 defaults to 15 minutes, which
+	// delays the lookup of a record that is created shortly after it was
+	// queried.
+	negativeCachingSeconds = 60
+)
 
 // clusterDNS are the DNS entries of a cluster: records in the public zone of
 // the base domain, the public hosted zones of the cluster and its private
@@ -63,9 +73,10 @@ func (a *Account) DeleteClusterDNS(ctx context.Context, baseDomain, name string)
 	return nil
 }
 
-// EnsureDNSZone creates the public hosted zone unless it exists and delegates
-// it from the public zone of the base domain with an NS record. A trailing
-// dot and the case of the names are ignored.
+// EnsureDNSZone creates the public hosted zone unless it exists, shortens the
+// negative caching of its records and delegates it from the public zone of
+// the base domain with an NS record. A trailing dot and the case of the names
+// are ignored.
 func (a *Account) EnsureDNSZone(ctx context.Context, baseDomain, zone string) error {
 	baseDomain = normalizeDomain(baseDomain)
 	zone = normalizeDomain(zone)
@@ -87,6 +98,9 @@ func (a *Account) EnsureDNSZone(ctx context.Context, baseDomain, zone string) er
 			return fmt.Errorf("creating hosted zone %s: %w", zone, err)
 		}
 		zoneID = aws.ToString(out.HostedZone.Id)
+	}
+	if err := a.ensureShortNegativeCaching(ctx, zoneID, zone); err != nil {
+		return err
 	}
 
 	out, err := a.route53.GetHostedZone(ctx, &route53.GetHostedZoneInput{Id: aws.String(zoneID)})
@@ -129,6 +143,51 @@ func publicZoneID(zones []r53types.HostedZone, name string) string {
 		}
 	}
 	return ""
+}
+
+// ensureShortNegativeCaching sets the minimum field of the SOA record of the
+// zone to negativeCachingSeconds, keeping the other fields and the TTL.
+func (a *Account) ensureShortNegativeCaching(ctx context.Context, zoneID, zone string) error {
+	out, err := a.route53.ListResourceRecordSets(ctx, &route53.ListResourceRecordSetsInput{
+		HostedZoneId:    aws.String(zoneID),
+		StartRecordName: aws.String(zone),
+		StartRecordType: r53types.RRTypeSoa,
+		MaxItems:        aws.Int32(1),
+	})
+	if err != nil {
+		return fmt.Errorf("getting SOA record of hosted zone %s: %w", zone, err)
+	}
+	if len(out.ResourceRecordSets) == 0 || out.ResourceRecordSets[0].Type != r53types.RRTypeSoa || len(out.ResourceRecordSets[0].ResourceRecords) != 1 {
+		return fmt.Errorf("hosted zone %s has no SOA record", zone)
+	}
+	soa := out.ResourceRecordSets[0]
+	value, err := withShortNegativeCaching(aws.ToString(soa.ResourceRecords[0].Value))
+	if err != nil {
+		return fmt.Errorf("hosted zone %s: %w", zone, err)
+	}
+	soa.ResourceRecords[0].Value = aws.String(value)
+	_, err = a.route53.ChangeResourceRecordSets(ctx, &route53.ChangeResourceRecordSetsInput{
+		HostedZoneId: aws.String(zoneID),
+		ChangeBatch: &r53types.ChangeBatch{Changes: []r53types.Change{{
+			Action:            r53types.ChangeActionUpsert,
+			ResourceRecordSet: &soa,
+		}}},
+	})
+	if err != nil {
+		return fmt.Errorf("shortening negative caching of hosted zone %s: %w", zone, err)
+	}
+	return nil
+}
+
+// withShortNegativeCaching returns the value of an SOA record with its last
+// field, the minimum, set to negativeCachingSeconds.
+func withShortNegativeCaching(soa string) (string, error) {
+	fields := strings.Fields(soa)
+	if len(fields) != 7 {
+		return "", fmt.Errorf("SOA record %q does not have 7 fields", soa)
+	}
+	fields[6] = strconv.Itoa(negativeCachingSeconds)
+	return strings.Join(fields, " "), nil
 }
 
 func (a *Account) findClusterDNS(ctx context.Context, baseDomain, name string) (clusterDNS, error) {

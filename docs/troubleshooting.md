@@ -52,6 +52,10 @@ The kubeconfig of an EKS cluster runs `aws eks get-token` with your current AWS 
 
 Use the credentials the cluster was created with, or log in as the `<account-id>-admin` role, which `create` grants cluster admin: either your usual `AWS_PROFILE` or `AWS_*` variables, or an `rh-aws-saml-login` shell of that role. The `aws` CLI must be in `PATH`.
 
+## Name resolution of a hosted cluster fails right after create
+
+On EKS, External DNS creates the DNS records of a hosted cluster after the cluster is created. A lookup before that is cached as "no such host" for up to a minute. Retry after a minute, if it keeps failing, flush the local DNS cache, which can hold the answer longer.
+
 ## HyperShift and the default AWS profile
 
 The HyperShift operator and External DNS on EKS use the `[default]` profile of `~/.aws/credentials`, while hyperctl, `hypershift` and the kubeconfig of an EKS cluster use the credentials of your shell, e.g. `AWS_PROFILE`. Both must belong to the same AWS account, otherwise the OIDC documents or DNS records end up in another account than the clusters.
