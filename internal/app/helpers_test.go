@@ -5,14 +5,20 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/linkvt/hyperctl/internal/app"
+	"github.com/linkvt/hyperctl/internal/awsaccount"
 )
 
 const (
-	testPullSecret       = `{"auths":{"example.com":{"auth":"Zm9vOmJhcg=="}}}`
-	testIAMUserARN       = "arn:aws:iam::123456789012:user/tester"
+	testPullSecret = `{"auths":{"example.com":{"auth":"Zm9vOmJhcg=="}}}`
+	testIAMUserARN = "arn:aws:iam::123456789012:user/tester"
+	// testAWSPath is the aws CLI in PATH.
+	testAWSPath          = "/usr/local/bin/aws"
 	testHostedKubeconfig = `apiVersion: v1
 kind: Config
 clusters:
@@ -36,13 +42,15 @@ users:
 // testEnv isolates a hyperctl run: temp HOME and XDG directories and fakes
 // of the clouds and the wrapped binaries.
 type testEnv struct {
-	home          string
-	pullSecret    string
-	aws           *fakeAWS
-	hypershift    *fakeHypershift
-	images        *fakeReleaseImages
-	cluster       *fakeCluster
-	azure         *fakeAzure
+	home       string
+	pullSecret string
+	aws        *fakeAWS
+	hypershift *fakeHypershift
+	images     *fakeReleaseImages
+	cluster    *fakeCluster
+	azure      *fakeAzure
+	// awsPath is the aws CLI in PATH, none if empty.
+	awsPath       string
 	defaultRegion string
 	releasesURL   string
 	// interactive runs hyperctl as in a terminal. Prompts fail in tests, as
@@ -60,11 +68,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	e := &testEnv{
 		home:       filepath.Join(root, "home"),
 		pullSecret: filepath.Join(root, "pull-secret.json"),
-		aws:        &fakeAWS{callerARN: testIAMUserARN, publicBuckets: map[string]string{}, dns: map[string][]string{}},
+		aws:        newFakeAWS(),
 		azure:      azure,
 		hypershift: newFakeHypershift(cluster, azure),
 		images:     &fakeReleaseImages{},
 		cluster:    cluster,
+		awsPath:    testAWSPath,
 	}
 	mustMkdir(t, filepath.Join(e.home, ".aws"))
 	writeFile(t, filepath.Join(e.home, ".aws", "credentials"), "[default]\n", 0o600)
@@ -96,7 +105,7 @@ func (e *testEnv) runErr(t *testing.T, args ...string) (string, error) {
 		AWS:           e.aws,
 		Azure:         e.azure,
 		Hypershift:    e.hypershift.cli,
-		LookPath:      e.hypershift.lookPath,
+		LookPath:      e.lookPath,
 		ReleaseImages: e.images,
 		Cluster:       e.cluster,
 		DefaultRegion: e.defaultRegion,
@@ -110,7 +119,16 @@ func (e *testEnv) runErr(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// fakeAWS is an in-memory AWS account.
+// lookPath finds the binaries in PATH: the hypershift binary and the aws CLI.
+func (e *testEnv) lookPath(file string) (string, error) {
+	if file == "aws" && e.awsPath != "" {
+		return e.awsPath, nil
+	}
+	return e.hypershift.lookPath(file)
+}
+
+// fakeAWS is an in-memory AWS account, the EKS operations are in
+// fake_eks_test.go.
 type fakeAWS struct {
 	callerARN       string
 	spotRoleMissing bool
@@ -124,9 +142,35 @@ type fakeAWS struct {
 	dns map[string][]string
 	// beforeClusterDNS runs before the DNS entries of a cluster are looked up.
 	beforeClusterDNS func()
+	// ensureDNSZoneErr fails EnsureDNSZone.
+	ensureDNSZoneErr error
+	// operations are the account operations in the order they ran, as the
+	// types below.
+	operations []any
+
+	fakeEKS
 }
 
+func newFakeAWS() *fakeAWS {
+	return &fakeAWS{
+		callerARN:     testIAMUserARN,
+		publicBuckets: map[string]string{},
+		dns:           map[string][]string{},
+		networks:      map[string]awsaccount.EKSNetwork{},
+		roles:         map[string]awsaccount.EKSRoleARNs{},
+		clusters:      map[string]fakeEKSCluster{},
+	}
+}
+
+// Operations of the fake AWS account. They hold the parameters of the calls.
+type (
+	checkedCallerIdentity struct{}
+	ensuredDNSZone        struct{ baseDomain, zone string }
+	deletedClusterDNS     struct{ baseDomain, name string }
+)
+
 func (f *fakeAWS) CallerIdentity(context.Context) (string, error) {
+	f.operations = append(f.operations, checkedCallerIdentity{})
 	return f.callerARN, nil
 }
 
@@ -181,11 +225,58 @@ func (f *fakeAWS) ClusterDNS(_ context.Context, _, name string) ([]string, error
 	return f.dns[name], nil
 }
 
-func (f *fakeAWS) DeleteClusterDNS(_ context.Context, _, name string) error {
+func (f *fakeAWS) DeleteClusterDNS(_ context.Context, baseDomain, name string) error {
+	f.operations = append(f.operations, deletedClusterDNS{baseDomain, name})
 	delete(f.dns, name)
+	return nil
+}
+
+// EnsureDNSZone creates the zone, which ClusterDNS reports for the cluster
+// of the same name until DeleteClusterDNS deletes it.
+func (f *fakeAWS) EnsureDNSZone(_ context.Context, baseDomain, zone string) error {
+	f.operations = append(f.operations, ensuredDNSZone{baseDomain, zone})
+	if f.ensureDNSZoneErr != nil {
+		return f.ensureDNSZoneErr
+	}
+	name := strings.TrimSuffix(zone, "."+baseDomain)
+	f.dns[name] = []string{"record NS " + zone + ".", "public hosted zone " + zone + "."}
 	return nil
 }
 
 func (f *fakeAWS) FirstZone(_ context.Context, region string) (string, error) {
 	return region + "b", nil
+}
+
+// writeRecordWithoutPlatform writes the record of the installed management
+// cluster old-mgmt as earlier versions did, without platform and distribution.
+func (e *testEnv) writeRecordWithoutPlatform(t *testing.T) {
+	t.Helper()
+	dir := filepath.Join(e.home, ".local/share/hyperctl/clusters/old-mgmt")
+	mustMkdir(t, dir)
+	writeFile(t, filepath.Join(dir, "cluster.yaml"), "phase: Installed\nregion: eu-central-1\nrelease: 5.1.0-ec.0\n", 0o600)
+}
+
+// readRecord returns the record of the cluster in the directory dir below the
+// clusters directory.
+func (e *testEnv) readRecord(t *testing.T, dir string) map[string]any {
+	t.Helper()
+	var record map[string]any
+	if err := yaml.Unmarshal([]byte(readFile(t, filepath.Join(e.home, ".local/share/hyperctl/clusters", dir, "cluster.yaml"))), &record); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+// awsCalls returns the number of operations the fake AWS account got.
+func (e *testEnv) awsCalls() int {
+	return len(e.aws.operations) + len(e.aws.eksOperations)
+}
+
+// checkNoAWSCall fails if the fake AWS account got an operation after awsCalls
+// returned before.
+func (e *testEnv) checkNoAWSCall(t *testing.T, before int) {
+	t.Helper()
+	if got := e.awsCalls() - before; got != 0 {
+		t.Errorf("expected no AWS call, got account operations %+v and EKS operations %+v", e.aws.operations, e.aws.eksOperations)
+	}
 }

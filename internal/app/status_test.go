@@ -20,6 +20,8 @@ func TestStatus(t *testing.T) {
 			want: []string{
 				`(?m)^Management cluster test-mgmt$`,
 				`(?m)^  Phase:\s+Installed \(since \d{4}-\d\d-\d\d \d\d:\d\d, 0s ago\)$`,
+				`(?m)^  Platform:\s+aws$`,
+				`(?m)^  Distribution:\s+openshift$`,
 				`(?m)^  Release:\s+5\.1\.0-ec\.0$`,
 				`(?m)^  Region:\s+eu-central-1$`,
 				`(?m)^  HyperShift:\s+installed$`,
@@ -37,7 +39,7 @@ func TestStatus(t *testing.T) {
 		"unreachable management cluster": {
 			apiDown: true,
 			want: []string{
-				`(?m)^  API:\s+unreachable, the instances may have been pruned, recreate the cluster with: hyperctl destroy --cluster test-mgmt && hyperctl create --name test-mgmt$`,
+				`(?m)^  API:\s+unreachable, the instances may have been pruned, recreate the cluster with: hyperctl destroy --cluster test-mgmt && hyperctl create --name test-mgmt --distribution openshift --platform aws$`,
 				`(?m)^  Available:\s+unknown$`,
 			},
 		},
@@ -64,7 +66,7 @@ func TestStatus(t *testing.T) {
 
 func TestStatusShowsClusterWithoutOperator(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create", "--platform", "azure", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 
 	out := env.run(t, "status")
 
@@ -85,7 +87,7 @@ func TestStatusShowsClusterWithoutOperator(t *testing.T) {
 // whose creation failed before it was recorded to be called a cluster.
 func TestStatusShowsStandaloneClusterNotCreated(t *testing.T) {
 	env := newTestEnv(t)
-	if _, err := env.runErr(t, "create", "--setup", "standalone", "--yes",
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--yes",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -119,6 +121,8 @@ func TestStatusShowsOperatorOfEarlierVersions(t *testing.T) {
 
 	for _, want := range []string{
 		`(?m)^Management cluster aws-mgmt$`,
+		`(?m)^  Platform:\s+aws$`,
+		`(?m)^  Distribution:\s+openshift$`,
 		`(?m)^  HyperShift:\s+installed$`,
 	} {
 		if !regexp.MustCompile(want).MatchString(out) {
@@ -126,10 +130,77 @@ func TestStatusShowsOperatorOfEarlierVersions(t *testing.T) {
 		}
 	}
 }
+
+// TestStatusShowsPlatformOfRecordWithoutPlatform expects a record of an
+// earlier version that lacks the platform to be an AWS cluster.
+func TestStatusShowsPlatformOfRecordWithoutPlatform(t *testing.T) {
+	env := newTestEnv(t)
+	env.writeRecordWithoutPlatform(t)
+
+	out := env.run(t, "status", "--cluster", "old-mgmt")
+
+	if want := `(?m)^  Platform:\s+aws$`; !regexp.MustCompile(want).MatchString(out) {
+		t.Errorf("expected output to match %s, got:\n%s", want, out)
+	}
+}
+
+func TestStatusShowsEKSCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.createEKSCluster(t)
+
+	out := env.run(t, "status")
+
+	for _, want := range []string{
+		`(?m)^Cluster test-eks$`,
+		`(?m)^  Phase:\s+Installed \(since .*\)$`,
+		`(?m)^  Platform:\s+aws$`,
+		`(?m)^  Distribution:\s+eks$`,
+		`(?m)^  Region:\s+eu-central-1$`,
+		`(?m)^  HyperShift:\s+not installed$`,
+		`(?m)^  API:\s+reachable$`,
+		`(?m)^  Kubeconfig:\s+\S+/clusters/test-eks/install/auth/kubeconfig$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("expected output to match %s, got:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"Release:", "Log:"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("expected no %q for an EKS cluster, got:\n%s", unwanted, out)
+		}
+	}
+}
+
+// TestStatusShowsNoInstallerLogOfIncompleteEKSCluster expects no log of an
+// incomplete installation, as EKS has no installer log.
+func TestStatusShowsNoInstallerLogOfIncompleteEKSCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.aws.createEKSClusterErr = errors.New("creating EKS cluster: quota exceeded")
+	if _, err := env.runErr(t, env.eksCreateArgs()...); err == nil {
+		t.Fatal("expected failing EKS creation to fail create")
+	}
+
+	out := env.run(t, "status")
+
+	for _, want := range []string{
+		`(?m)^  Phase:\s+Installing \(since .*\)$`,
+		`(?m)^  Note:\s+unless hyperctl create is still running, the installation failed, destroy it with: hyperctl destroy --cluster test-eks$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("expected output to match %s, got:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"Log:", "API:", ".openshift_install.log"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("expected no %q, got:\n%s", unwanted, out)
+		}
+	}
+}
+
 func TestStatusShowsIncompleteInstallation(t *testing.T) {
 	env := newTestEnv(t)
 	env.images.installErr = errors.New("openshift-install create cluster: exit status 1")
-	if _, err := env.runErr(t, "create",
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -151,10 +222,31 @@ func TestStatusShowsIncompleteInstallation(t *testing.T) {
 	}
 }
 
+// TestStatusShowsNoInstallerLogOfIncompleteAKSCluster expects no log of an
+// incomplete installation, as AKS has no installer log.
+func TestStatusShowsNoInstallerLogOfIncompleteAKSCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.azure.createAKSClusterErr = errors.New("creating AKS cluster: quota exceeded")
+	if _, err := env.runErr(t, env.azureCreateArgs()...); err == nil {
+		t.Fatal("expected failing AKS creation to fail create")
+	}
+
+	out := env.run(t, "status")
+
+	if !regexp.MustCompile(`(?m)^  Phase:\s+Installing \(since .*\)$`).MatchString(out) {
+		t.Errorf("expected the installing phase, got:\n%s", out)
+	}
+	for _, unwanted := range []string{"Log:", "API:", ".openshift_install.log"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("expected no %q, got:\n%s", unwanted, out)
+		}
+	}
+}
+
 func TestStatusShowsHostedOnlyCleanupForIncompleteHostedInstallation(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.createClusterErr = errors.New("hypershift create cluster: exit status 1")
-	if _, err := env.runErr(t, "create",
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -185,7 +277,7 @@ func TestStatusWithoutClusters(t *testing.T) {
 // create.
 func TestStatusCallsClusterWithoutRecordCluster(t *testing.T) {
 	env := newTestEnv(t)
-	if _, err := env.runErr(t, "create", "--setup", "standalone",
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-new",
@@ -194,11 +286,11 @@ func TestStatusCallsClusterWithoutRecordCluster(t *testing.T) {
 	); err == nil {
 		t.Fatal("expected create to fail without the SSH key")
 	}
-	env.run(t, "create", "--setup", "hosted", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "hosted", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
 	out := env.run(t, "status", "--cluster", "test-new")
 
-	if want := "Cluster test-new\n  Phase:      not created\n"; out != want {
+	if want := "Cluster test-new\n  Phase:        not created\n"; out != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
 }

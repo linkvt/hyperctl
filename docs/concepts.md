@@ -6,7 +6,7 @@ hyperctl creates clusters for Karpenter development and keeps track of them on y
 
 ```
 platform aws or azure
-└── standalone cluster          OpenShift (AWS) or AKS (Azure), its own control plane
+└── standalone cluster          OpenShift or EKS (AWS), AKS (Azure), its own control plane
     └── HyperShift operator     optional, makes it a management cluster
         └── hosted cluster(s)   AutoNode HostedClusters, Karpenter runs in their control plane
 ```
@@ -14,7 +14,8 @@ platform aws or azure
 | Term | Meaning |
 |---|---|
 | Platform | The cloud: `aws` or `azure`. A hosted cluster has the platform of its management cluster. |
-| Standalone cluster | A cluster with its own control plane: OpenShift installed with `openshift-install` on AWS, AKS on Azure. |
+| Distribution | The Kubernetes of a standalone cluster: `openshift` or `eks` on AWS, `aks` on Azure. Chosen with `--distribution` when creating a cluster. |
+| Standalone cluster | A cluster with its own control plane: OpenShift installed with `openshift-install` or EKS on AWS, AKS on Azure. |
 | Management cluster | A standalone cluster with the HyperShift operator installed. |
 | Hosted cluster | A HyperShift HostedCluster with AutoNode (Karpenter) enabled. Its control plane runs as pods on the management cluster. |
 | Setup | What `create` builds: `standalone` (cluster only), `management` (cluster and HyperShift operator) or `hosted` (all of it, plus a hosted cluster). |
@@ -25,8 +26,9 @@ platform aws or azure
 
 Every cluster has a name, unique across all clusters including hosted ones. Commands select clusters by these names, and the kubeconfig contexts are named after them.
 
+
 - Standalone or management cluster: `--name`, default `$USER-karpenter`.
-- Hosted cluster: `--hosted-name`, default the first free of `<name>-workload`, `<name>-workload-2`, ...
+- Hosted cluster: `--hosted-name`, default the first free of `<name>-workload`, `<name>-workload-2`, ..., with `<name>` shortened to keep the name within 52 characters
 
 ## Current cluster
 

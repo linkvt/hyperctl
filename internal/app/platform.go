@@ -17,14 +17,15 @@ const (
 )
 
 // platform creates and destroys clusters on one cloud platform: AWS with
-// OpenShift management clusters (aws.go) or Azure with AKS management
+// OpenShift or EKS management clusters (aws.go) or Azure with AKS management
 // clusters (azure.go).
 type platform interface {
-	// newCreate starts a create run, reading the options of the platform from
-	// the flags and the config file. It fails for set flags that don't apply
-	// to the platform, before any prompt or cloud operation.
+	// newCreate starts a create run for a distribution of the platform,
+	// reading the options of the platform from the flags and the config file.
+	// It fails for set flags that don't apply to the platform, distribution
+	// or setup, before any prompt or cloud operation.
 	// Each run skips the steps the setup does not need.
-	newCreate(cmd *cli.Command, st state, cfg config, setup setup) (platformCreate, error)
+	newCreate(cmd *cli.Command, st state, cfg config, setup setup, distribution string) (platformCreate, error)
 	// destroyHosted destroys a hosted cluster with hs, which runs against its
 	// management cluster.
 	destroyHosted(ctx context.Context, p progress, hs Hypershift, yes bool, mgmt, hosted string) error
@@ -80,30 +81,15 @@ func newPlatform(name string, deps Deps, dirs xdg.Dirs, clusters clusterStore) (
 	}
 }
 
-// resolvePlatform returns the platform of new clusters from the flag, or
-// asks for it if it may prompt, by default aws.
-func resolvePlatform(ctx context.Context, cmd *cli.Command, deps Deps) (string, error) {
-	if !cmd.IsSet("platform") {
-		if prompts(cmd, deps) {
-			return promptPlatform(ctx, platformAWS)
-		}
-		return platformAWS, nil
-	}
-	platform := cmd.String("platform")
-	if platform != platformAWS && platform != platformAzure {
-		return "", fmt.Errorf("unknown platform %q, expected %s or %s", platform, platformAWS, platformAzure)
-	}
-	return platform, nil
-}
-
-// promptPlatform asks for the cloud platform of the clusters.
+// promptPlatform asks for the cloud platform of the shared resources to
+// destroy.
 func promptPlatform(ctx context.Context, platform string) (string, error) {
 	err := huh.NewForm(huh.NewGroup(
 		huh.NewSelect[string]().
 			Title("Platform").
 			Options(
-				huh.NewOption("AWS: OpenShift management cluster", platformAWS),
-				huh.NewOption("Azure: AKS management cluster", platformAzure),
+				huh.NewOption("AWS", platformAWS),
+				huh.NewOption("Azure", platformAzure),
 			).
 			Value(&platform),
 	)).RunWithContext(ctx)

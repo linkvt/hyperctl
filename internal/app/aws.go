@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/urfave/cli/v3"
 
+	"github.com/linkvt/hyperctl/internal/awsaccount"
 	"github.com/linkvt/hyperctl/internal/hypershift"
 	"github.com/linkvt/hyperctl/internal/xdg"
 )
@@ -40,18 +41,46 @@ type AWSAccount interface {
 	ClusterDNS(ctx context.Context, baseDomain, name string) ([]string, error)
 	// DeleteClusterDNS deletes the DNS entries of a cluster with the given name.
 	DeleteClusterDNS(ctx context.Context, baseDomain, name string) error
+	// EnsureDNSZone creates the public zone unless it exists and delegates it
+	// from the zone of the base domain.
+	EnsureDNSZone(ctx context.Context, baseDomain, zone string) error
+
+	// EnsureEKSNetwork creates the VPC with subnets of an EKS cluster unless
+	// it exists.
+	EnsureEKSNetwork(ctx context.Context, name, region string) (awsaccount.EKSNetwork, error)
+	// EnsureEKSRoles creates the IAM roles of an EKS cluster unless they
+	// exist.
+	EnsureEKSRoles(ctx context.Context, name string) (awsaccount.EKSRoleARNs, error)
+	// CreateEKSCluster creates an EKS cluster with Auto Mode and waits until
+	// it is active.
+	CreateEKSCluster(ctx context.Context, params awsaccount.EKSClusterParams) error
+	// GrantEKSAdminRole gives the role <account ID>-admin cluster admin
+	// access to an EKS cluster, which the SAML login of the account uses,
+	// e.g. in the EKS console. It returns the ARN of the role, or "" if the
+	// account has no such role.
+	GrantEKSAdminRole(ctx context.Context, params awsaccount.EKSClusterParams) (string, error)
+	// EKSKubeconfig returns a kubeconfig that reaches an EKS cluster with
+	// the credentials of the aws CLI.
+	EKSKubeconfig(ctx context.Context, name, region string) ([]byte, error)
+	// DeleteEKSCluster, DeleteEKSRoles and DeleteEKSNetwork delete what the
+	// operations above created, and wait until the cluster is gone. Deleting
+	// what does not exist is not an error. The cluster goes first, the roles
+	// and the network can only be deleted after it.
+	DeleteEKSCluster(ctx context.Context, name, region string) error
+	DeleteEKSRoles(ctx context.Context, name string) error
+	DeleteEKSNetwork(ctx context.Context, name, region string) error
 }
 
-// awsPlatform creates OpenShift management clusters with openshift-install
-// and AWS hosted clusters.
+// awsPlatform creates OpenShift and EKS management clusters on AWS, and AWS
+// hosted clusters.
 type awsPlatform struct {
 	deps     Deps
 	dirs     xdg.Dirs
 	clusters clusterStore
 }
 
-// awsCreate is a create run on AWS.
-type awsCreate struct {
+// awsBase is what a create run on AWS needs whatever the distribution.
+type awsBase struct {
 	awsPlatform
 	st    state
 	cfg   config
@@ -59,34 +88,125 @@ type awsCreate struct {
 	// yes deletes DNS leftovers without confirmation.
 	yes        bool
 	oidcBucket string
-	size       openshiftSize
 	// credentialsFile and oidcBucketRegion are found by checkAccount and
 	// prepare.
 	credentialsFile  string
 	oidcBucketRegion string
 }
 
-func (a awsPlatform) newCreate(cmd *cli.Command, st state, cfg config, setup setup) (platformCreate, error) {
+// newCreate returns the create run of the distribution.
+func (a awsPlatform) newCreate(cmd *cli.Command, st state, cfg config, setup setup, distribution string) (platformCreate, error) {
 	if !setup.operator() && cmd.IsSet("oidc-bucket") {
 		return nil, fmt.Errorf("--oidc-bucket does not apply to setup %s", setup)
 	}
-	run := &awsCreate{
+	base := awsBase{
 		awsPlatform: a,
 		st:          st,
 		cfg:         cfg,
 		setup:       setup,
 		yes:         cmd.Bool("yes"),
 		oidcBucket:  flagOr(cmd, "oidc-bucket", oidcBucket(cfg)),
-		size:        openshiftSize{InstanceType: cmp.Or(cfg.MgmtInstanceType, defaultSize.InstanceType), Workers: defaultSize.Workers},
 	}
-	if cfg.MgmtWorkers != nil {
-		run.size.Workers = *cfg.MgmtWorkers
+	if distribution == distributionEKS {
+		return &awsEKSCreate{awsBase: base}, nil
 	}
-	run.size.InstanceType = flagOr(cmd, "instance-type", run.size.InstanceType)
-	if cmd.IsSet("workers") {
-		run.size.Workers = cmd.Int("workers")
+	return newAWSOpenShiftCreate(cmd, base)
+}
+
+func (b awsBase) defaultRegion() string {
+	return cmp.Or(b.cfg.Region, b.st.LastRegions.AWS, b.deps.DefaultRegion)
+}
+
+func (b awsBase) defaultBaseDomain() string {
+	return cmp.Or(b.cfg.BaseDomain, defaultBaseDomain)
+}
+
+func (b awsBase) regionPrompt() (string, string) {
+	return "AWS region", ""
+}
+
+func (b awsBase) rememberRegion(st *state, region string) {
+	st.LastRegions.AWS = region
+}
+
+func (b awsBase) missingOIDCBucket() []string {
+	if b.setup.operator() && b.oidcBucket == "" {
+		return []string{"--oidc-bucket"}
 	}
-	return run, nil
+	return nil
+}
+
+func (b awsBase) summary() []string {
+	if !b.setup.operator() {
+		return nil
+	}
+	return []string{"OIDC bucket:    " + b.oidcBucket}
+}
+
+// checkAccount checks the AWS identity and, for the HyperShift operator, that
+// the AWS credentials file it uses exists.
+func (b *awsBase) checkAccount(ctx context.Context, p progress) error {
+	var identity string
+	err := p.wait(ctx, "Checking the AWS identity", func(ctx context.Context) error {
+		var err error
+		identity, err = requireIAMUser(ctx, b.deps.AWS)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	p.done("AWS identity %s", identity)
+	if !b.setup.operator() {
+		return nil
+	}
+	if b.credentialsFile, err = awsCredentialsFile(); err != nil {
+		return err
+	}
+	p.done("AWS credentials file %s", b.credentialsFile)
+	return nil
+}
+
+// prepare checks the AWS account prerequisites of the HyperShift operator and
+// hosted clusters before anything is installed, so failures surface before
+// the long-running installation, and deletes DNS leftovers of previous
+// clusters with the same names.
+func (b *awsBase) prepare(ctx context.Context, p progress, opts createOptions) error {
+	p.step("Checking the AWS account")
+	if b.setup.operator() {
+		var err error
+		if b.oidcBucketRegion, err = ensureAWSPrerequisites(ctx, p, b.deps.AWS, b.oidcBucket, opts.Region); err != nil {
+			return err
+		}
+	}
+	untracked, err := untrackedClusterNames(b.clusters, opts)
+	if err != nil {
+		return err
+	}
+	return deleteDNSLeftovers(ctx, p, b.deps, b.yes, opts.BaseDomain, untracked...)
+}
+
+// installOperatorWith installs the HyperShift operator with the parameters
+// operatorParams returns, extended by the distribution.
+func (b awsBase) installOperatorWith(ctx context.Context, p progress, hs Hypershift, params hypershift.InstallParams) error {
+	start := time.Now()
+	if err := hs.Install(ctx, params); err != nil {
+		return err
+	}
+	p.done("Installed the HyperShift operator (%s)", since(start))
+	return nil
+}
+
+// operatorParams are the parameters of installing the HyperShift operator
+// that do not depend on the distribution: where it stores OIDC documents and
+// which credentials it uses.
+func (b awsBase) operatorParams(opts createOptions) hypershift.InstallParams {
+	return hypershift.InstallParams{
+		OIDCBucket:         b.oidcBucket,
+		OIDCBucketRegion:   b.oidcBucketRegion,
+		AWSCredentialsFile: b.credentialsFile,
+
+		StandaloneKarpenterOperator: opts.StandaloneKarpenterOperator,
+	}
 }
 
 // oidcBucket returns the OIDC bucket from the config file, by default
@@ -99,78 +219,6 @@ func oidcBucket(cfg config) string {
 		return user + "-hypershift-oidc"
 	}
 	return ""
-}
-
-func (r *awsCreate) defaultRegion() string {
-	return cmp.Or(r.cfg.Region, r.st.LastRegions.AWS, r.deps.DefaultRegion)
-}
-
-func (r *awsCreate) defaultBaseDomain() string {
-	return cmp.Or(r.cfg.BaseDomain, defaultBaseDomain)
-}
-
-// needsRelease is always true, the release and pull secret install
-// OpenShift, the base domain holds its DNS records.
-func (r *awsCreate) needsRelease() bool {
-	return true
-}
-
-func (r *awsCreate) regionPrompt() (string, string) {
-	return "AWS region", ""
-}
-
-func (r *awsCreate) promptSize(ctx context.Context, cmd *cli.Command) error {
-	if cmd.IsSet("instance-type") || cmd.IsSet("workers") {
-		return nil
-	}
-	return promptOpenShiftSize(ctx, r.setup.clusterTitle()+" size", &r.size)
-}
-
-func (r *awsCreate) missing() []string {
-	var missing []string
-	if r.size.InstanceType == "" {
-		missing = append(missing, "--instance-type")
-	}
-	if r.setup.operator() && r.oidcBucket == "" {
-		missing = append(missing, "--oidc-bucket")
-	}
-	return missing
-}
-
-func (r *awsCreate) describeSize() string {
-	return r.size.describe()
-}
-
-func (r *awsCreate) summary() []string {
-	if !r.setup.operator() {
-		return nil
-	}
-	return []string{"OIDC bucket:    " + r.oidcBucket}
-}
-
-func (r *awsCreate) rememberRegion(st *state, region string) {
-	st.LastRegions.AWS = region
-}
-
-func (r *awsCreate) checkAccount(ctx context.Context, p progress) error {
-	var identity string
-	err := p.wait(ctx, "Checking the AWS identity", func(ctx context.Context) error {
-		var err error
-		identity, err = requireIAMUser(ctx, r.deps.AWS)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	p.done("AWS identity %s", identity)
-	if !r.setup.operator() {
-		return nil
-	}
-	if r.credentialsFile, err = awsCredentialsFile(); err != nil {
-		return err
-	}
-	p.done("AWS credentials file %s", r.credentialsFile)
-	return nil
 }
 
 // requireIAMUser fails unless the AWS credentials belong to an IAM user.
@@ -210,25 +258,6 @@ func awsCredentialsFile() (string, error) {
 		return "", fmt.Errorf("AWS credentials file for the HyperShift operator: %w", err)
 	}
 	return path, nil
-}
-
-// prepare checks the AWS account prerequisites of the HyperShift operator
-// and hosted clusters before anything is installed, so failures surface
-// before the long-running installation, and deletes DNS leftovers of
-// previous clusters with the same names.
-func (r *awsCreate) prepare(ctx context.Context, p progress, opts createOptions) error {
-	p.step("Checking the AWS account")
-	if r.setup.operator() {
-		var err error
-		if r.oidcBucketRegion, err = ensureAWSPrerequisites(ctx, p, r.deps.AWS, r.oidcBucket, opts.Region); err != nil {
-			return err
-		}
-	}
-	untracked, err := untrackedClusterNames(r.clusters, opts)
-	if err != nil {
-		return err
-	}
-	return deleteDNSLeftovers(ctx, p, r.deps, r.yes, opts.BaseDomain, untracked...)
 }
 
 // ensureAWSPrerequisites checks that the EC2 Spot service-linked role
@@ -294,34 +323,18 @@ func untrackedClusterNames(clusters clusterStore, opts createOptions) ([]string,
 	return names, nil
 }
 
-func (r *awsCreate) createMgmt(ctx context.Context, p progress, opts createOptions) error {
-	return ensureMgmtCluster(ctx, p, r.deps, r.dirs, r.clusters, opts, r.size)
-}
-
-func (r *awsCreate) installOperator(ctx context.Context, p progress, hs Hypershift, opts createOptions) error {
-	start := time.Now()
-	if err := hs.Install(ctx, hypershift.InstallParams{
-		OIDCBucket:         r.oidcBucket,
-		OIDCBucketRegion:   r.oidcBucketRegion,
-		AWSCredentialsFile: r.credentialsFile,
-
-		StandaloneKarpenterOperator: opts.StandaloneKarpenterOperator,
-	}); err != nil {
-		return err
-	}
-	p.done("Installed the HyperShift operator (%s)", since(start))
-	return nil
-}
-
-func (r *awsCreate) createHosted(ctx context.Context, p progress, hs Hypershift, opts createOptions) error {
-	return ensureHostedCluster(ctx, p, hs, r.clusters, opts)
-}
-
 func (a awsPlatform) destroyHosted(ctx context.Context, p progress, hs Hypershift, yes bool, mgmt, hosted string) error {
 	return destroyHostedCluster(ctx, p, yes, a.deps, hs, a.clusters, mgmt, hosted)
 }
 
 func (a awsPlatform) destroyMgmt(ctx context.Context, p progress, yes bool, name string) error {
+	record, _, err := a.clusters.load(managementCluster(name))
+	if err != nil {
+		return err
+	}
+	if record.distribution() == distributionEKS {
+		return destroyEKSCluster(ctx, p, a.deps, a.clusters, name)
+	}
 	return destroyMgmtCluster(ctx, p, yes, a.deps, a.dirs, a.clusters, name)
 }
 

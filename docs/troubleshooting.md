@@ -24,11 +24,7 @@ If only the hosted cluster failed, destroy the hosted cluster. The management cl
 
 ## The management cluster is unreachable
 
-`status` shows `API: unreachable`, typically because the cloud account's cleanup pruned the instances. Recreate the cluster:
-
-```sh
-hyperctl destroy --cluster <name> && hyperctl create --name <name>
-```
+`status` shows `API: unreachable`, typically because the cloud account's cleanup pruned the instances. Recreate the cluster with the command `hyperctl status` prints: it destroys the cluster and creates it again with the same name and distribution.
 
 `destroy` still deletes the cloud resources of its hosted clusters, using the infra IDs that hyperctl recorded.
 
@@ -43,11 +39,38 @@ The token expires, so repeat this when the check fails again.
 
 ## AWS credentials are rejected
 
-`openshift-install` and the HyperShift operator need IAM user credentials. If you're in an `rh-aws-saml-login` shell, leave it and unset the `AWS_*` session variables. See [AWS prerequisites](aws.md#prerequisites).
+`hyperctl create`, `openshift-install` and the HyperShift operator need IAM user credentials. If you're in an `rh-aws-saml-login` shell, leave it and unset the `AWS_*` session variables. See [AWS prerequisites](aws.md#prerequisites).
+
+## EKS: Unauthorized
+
+The kubeconfig of an EKS cluster runs `aws eks get-token` with your current AWS credentials, and only the identity that created the cluster and the IAM role `<account-id>-admin` have access. `oc` or `kubectl` fail when the credentials are wrong:
+
+| Error | Cause |
+| --- | --- |
+| `getting credentials: exec: executable aws failed with exit code 255` | The AWS profile doesn't exist, or no credentials are set. |
+| `error: You must be logged in to the server (Unauthorized)` | The credentials belong to another identity or account. |
+
+Use the credentials the cluster was created with, or log in as the `<account-id>-admin` role, which `create` grants cluster admin: either your usual `AWS_PROFILE` or `AWS_*` variables, or an `rh-aws-saml-login` shell of that role. The `aws` CLI must be in `PATH`.
+
+## Name resolution of a hosted cluster fails right after create
+
+On EKS, External DNS creates the DNS records of a hosted cluster after the cluster is created. A lookup before that is cached as "no such host" for up to a minute. Retry after a minute, if it keeps failing, flush the local DNS cache, which can hold the answer longer.
+
+## HyperShift and the default AWS profile
+
+The HyperShift operator and External DNS on EKS use the `[default]` profile of `~/.aws/credentials`, while hyperctl, `hypershift` and the kubeconfig of an EKS cluster use the credentials of your shell, e.g. `AWS_PROFILE`. Both must belong to the same AWS account, otherwise the OIDC documents or DNS records end up in another account than the clusters.
+
+## EKS: hosted cluster doesn't become available
+
+Hosted clusters on EKS need release 4.23 or later. Older releases lack fixes for EKS management clusters, and their hosted clusters don't become available: `create` waits for 45 minutes and fails. Destroy the hosted cluster and create it again with a newer `--release`.
+
+## EKS: control plane pods are moved
+
+Auto Mode consolidates the nodes of an EKS management cluster. After a hosted cluster is destroyed, it can evict the control plane pods of the other hosted clusters, including kube-apiserver. Their API can be unreachable for a minute or two. It recovers without action.
 
 ## DNS leftovers on AWS
 
-Clusters whose instances were pruned can leave Route53 records behind, and they block a new cluster with the same name. Before creating clusters, and after destroying them, hyperctl lists the records of clusters with those names and deletes them once you confirm. Without a terminal, pass `--yes` to delete them.
+Clusters whose instances were pruned can leave Route53 records behind, and they block a new cluster with the same name. This includes the zone `<name>.<base-domain>` of an EKS management cluster with HyperShift. Before creating clusters, and after destroying them, hyperctl lists the records of clusters with those names and deletes them once you confirm. Without a terminal, pass `--yes` to delete them.
 
 ## Hosted kubeconfig not available yet
 

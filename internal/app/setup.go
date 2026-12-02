@@ -125,3 +125,33 @@ func checkSetupFlags(cmd *cli.Command, s setup) error {
 	}
 	return fmt.Errorf("%s does not apply to setup %s", unused, s)
 }
+
+// checkNodeSizeFlags fails for the flags that size the nodes if the
+// distribution sizes its nodes itself, which EKS does with every setup,
+// before any prompt or cloud operation.
+func checkNodeSizeFlags(cmd *cli.Command, distribution string) error {
+	if distribution != distributionEKS {
+		return nil
+	}
+	for _, name := range []string{"instance-type", "workers"} {
+		if cmd.IsSet(name) {
+			return fmt.Errorf("--%s does not apply to eks, which sizes its nodes itself", name)
+		}
+	}
+	return nil
+}
+
+// checkDistributionFlags fails for set flags that the distribution does not
+// use with the setup, before any further prompt or cloud operation. EKS needs
+// a release, base domain and pull secret only for the HyperShift operator and
+// hosted clusters. The platforms check their own other flags.
+func checkDistributionFlags(cmd *cli.Command, distribution string, s setup) error {
+	if distribution == distributionEKS && !s.operator() {
+		for _, name := range []string{"release", "base-domain", "pull-secret"} {
+			if cmd.IsSet(name) {
+				return fmt.Errorf("--%s does not apply to setup %s on eks", name, s)
+			}
+		}
+	}
+	return nil
+}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,7 +31,7 @@ func TestCreateHelpShowsOneDefaultOfWorkers(t *testing.T) {
 func TestCreateRunsInstallerWithReleaseAndInstallConfig(t *testing.T) {
 	env := newTestEnv(t)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -82,10 +83,10 @@ func TestCreateRunsInstallerWithReleaseAndInstallConfig(t *testing.T) {
 func TestCreateRemembersRegion(t *testing.T) {
 	env := newTestEnv(t)
 	env.defaultRegion = "us-east-2"
-	env.run(t, "create", "--release", "5.1.0-ec.0", "--region", "eu-west-1", "--name", "first", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-west-1", "--name", "first", "--pull-secret", env.pullSecret)
 	env.run(t, "destroy", "--yes")
 
-	env.run(t, "create", "--release", "5.1.0-ec.0", "--name", "second", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--name", "second", "--pull-secret", env.pullSecret)
 
 	var installConfig struct {
 		Platform struct {
@@ -109,7 +110,7 @@ func TestCreateUsesDefaultsForMissingValues(t *testing.T) {
 	mustMkdir(t, filepath.Dir(defaultPullSecret))
 	writeFile(t, defaultPullSecret, testPullSecret, 0o600)
 
-	env.run(t, "create", "--release", "5.1.0-ec.0")
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0")
 
 	var installConfig struct {
 		BaseDomain string `json:"baseDomain"`
@@ -153,7 +154,7 @@ pullSecret: `+env.pullSecret+`
 sshKey: `+sshKey+`
 `, 0o600)
 
-	env.run(t, "create", "--release", "5.1.0-ec.0", "--name", "test-mgmt")
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--name", "test-mgmt")
 
 	var installConfig struct {
 		BaseDomain string `json:"baseDomain"`
@@ -190,7 +191,7 @@ func TestCreateExpandsHomeInConfigPaths(t *testing.T) {
 	mustMkdir(t, filepath.Dir(configPath))
 	writeFile(t, configPath, "pullSecret: ~/.secrets/pull-secret.json\n", 0o600)
 
-	env.run(t, "create", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt")
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt")
 
 	var installConfig struct {
 		PullSecret string `json:"pullSecret"`
@@ -205,7 +206,7 @@ func TestCreateExpandsHomeInConfigPaths(t *testing.T) {
 
 func TestCreateDefaultsToLastUsedRelease(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "first",
@@ -213,7 +214,7 @@ func TestCreateDefaultsToLastUsedRelease(t *testing.T) {
 	)
 	env.run(t, "destroy", "--yes")
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--region", "eu-central-1",
 		"--name", "second",
 		"--pull-secret", env.pullSecret,
@@ -231,7 +232,7 @@ func TestCreateWithYesDoesNotPrompt(t *testing.T) {
 	env := newTestEnv(t)
 	env.interactive = true
 
-	env.run(t, "create", "--yes", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--yes", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
 
 	if len(env.images.creates) != 1 {
 		t.Fatalf("expected the management cluster to be created, got %d installations", len(env.images.creates))
@@ -248,7 +249,7 @@ func TestCreateWithYesRequiresHypershift(t *testing.T) {
 	env.interactive = true
 	env.hypershift.path = ""
 
-	_, err := env.runErr(t, "create", "--yes", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--yes", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
 
 	if err == nil || !strings.Contains(err.Error(), "hypershift binary not found") {
 		t.Errorf("expected an error about the missing hypershift binary, got %v", err)
@@ -257,7 +258,7 @@ func TestCreateWithYesRequiresHypershift(t *testing.T) {
 func TestCreateRequiresReleaseWhenNotInteractive(t *testing.T) {
 	env := newTestEnv(t)
 
-	_, err := env.runErr(t, "create", "--pull-secret", env.pullSecret)
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--pull-secret", env.pullSecret)
 
 	if err == nil || !strings.Contains(err.Error(), "--release") {
 		t.Errorf("expected missing --release error, got %v", err)
@@ -268,7 +269,7 @@ func TestCreateAcceptsReleasePullSpec(t *testing.T) {
 	env := newTestEnv(t)
 	pullSpec := "registry.ci.openshift.org/ocp/release-5:5.1.0-0.nightly-2026-09-25-074941"
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", pullSpec,
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -288,7 +289,7 @@ func TestCreateAddsSSHKeyToInstallConfig(t *testing.T) {
 	sshKey := filepath.Join(env.home, "id_ed25519.pub")
 	writeFile(t, sshKey, "ssh-ed25519 AAAA test@example.com\n", 0o644)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -312,7 +313,7 @@ func TestCreateReusesCachedInstaller(t *testing.T) {
 	env := newTestEnv(t)
 
 	for _, name := range []string{"first", "second"} {
-		env.run(t, "create",
+		env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 			"--release", "5.1.0-ec.0",
 			"--region", "eu-central-1",
 			"--base-domain", "example.com",
@@ -333,7 +334,7 @@ func TestCreateReusesCachedInstaller(t *testing.T) {
 func TestCreateKeepsInstallConfigCopy(t *testing.T) {
 	env := newTestEnv(t)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -354,7 +355,7 @@ func TestCreateRefusesAssumedRoleCredentials(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.callerARN = "arn:aws:sts::123456789012:assumed-role/123456789012-admin/tester"
 
-	_, err := env.runErr(t, "create",
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -374,7 +375,7 @@ func TestCreateRequiresSpotServiceLinkedRole(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.spotRoleMissing = true
 
-	_, err := env.runErr(t, "create",
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -392,7 +393,7 @@ func TestCreateRequiresSpotServiceLinkedRole(t *testing.T) {
 func TestCreateCreatesMissingOIDCBucket(t *testing.T) {
 	env := newTestEnv(t)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -408,7 +409,7 @@ func TestCreateReusesExistingOIDCBucket(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.publicBuckets["my-oidc"] = "us-east-2"
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -425,7 +426,7 @@ func TestCreateInstallsHyperShiftOperator(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.publicBuckets["my-oidc"] = "us-east-2"
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -452,7 +453,7 @@ func TestCreateEmbeddedKarpenterOperator(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.publicBuckets["my-oidc"] = "us-east-2"
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--standalone-karpenter-operator=false",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
@@ -470,7 +471,7 @@ func TestCreateSetupManagementSkipsHostedCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.dns["test-mgmt-workload"] = []string{"api.test-mgmt-workload.example.com"}
 
-	output := env.run(t, "create",
+	output := env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--setup", "management",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
@@ -503,7 +504,7 @@ func TestCreateSetupManagementSkipsHostedCluster(t *testing.T) {
 func TestCreateRemembersSetup(t *testing.T) {
 	env := newTestEnv(t)
 	args := []string{
-		"create",
+		"create", "--distribution", "openshift", "--platform", "aws",
 		"--setup", "management",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
@@ -512,7 +513,7 @@ func TestCreateRemembersSetup(t *testing.T) {
 	}
 	env.run(t, args...)
 	args = []string{
-		"create",
+		"create", "--distribution", "openshift", "--platform", "aws",
 		"--region", "eu-central-1",
 		"--name", "second",
 		"--pull-secret", env.pullSecret,
@@ -538,7 +539,7 @@ func TestCreateRemembersSetup(t *testing.T) {
 func TestCreateCanOverrideRememberedSetup(t *testing.T) {
 	env := newTestEnv(t)
 	args := []string{
-		"create",
+		"create", "--distribution", "openshift", "--platform", "aws",
 		"--setup", "management",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
@@ -547,7 +548,7 @@ func TestCreateCanOverrideRememberedSetup(t *testing.T) {
 	}
 	env.run(t, args...)
 	args = []string{
-		"create",
+		"create", "--distribution", "openshift", "--platform", "aws",
 		"--setup", "hosted",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
@@ -564,7 +565,7 @@ func TestCreateCanOverrideRememberedSetup(t *testing.T) {
 func TestCreateRejectsManagementOnlyFlag(t *testing.T) {
 	env := newTestEnv(t)
 
-	_, err := env.runErr(t, "create", "--management-only")
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--management-only")
 
 	if err == nil || !strings.Contains(err.Error(), "flag provided but not defined: -management-only") {
 		t.Errorf("expected --management-only to be an unknown flag, got %v", err)
@@ -583,7 +584,7 @@ func TestCreateSetupStandaloneSkipsHosting(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env.run(t, "create", "--setup", "standalone", "--yes",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--yes",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -608,6 +609,24 @@ func TestCreateSetupStandaloneSkipsHosting(t *testing.T) {
 	record := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/cluster.yaml"))
 	if !strings.Contains(record, "hypershiftOperator: false") {
 		t.Errorf("expected the record to note no HyperShift operator, got:\n%s", record)
+	}
+}
+
+// TestCreateRecordsDistributionOfManagementCluster expects the OpenShift
+// management cluster to be recorded as OpenShift and the hosted cluster to
+// have no distribution.
+func TestCreateRecordsDistributionOfManagementCluster(t *testing.T) {
+	env := newTestEnv(t)
+
+	env.createClusters(t)
+
+	mgmt := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/cluster.yaml"))
+	if !strings.Contains(mgmt, "distribution: openshift") {
+		t.Errorf("expected the management cluster record to note the distribution, got:\n%s", mgmt)
+	}
+	hosted := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-workload/cluster.yaml"))
+	if strings.Contains(hosted, "distribution:") {
+		t.Errorf("expected the hosted cluster record to have no distribution, got:\n%s", hosted)
 	}
 }
 
@@ -637,7 +656,7 @@ func TestCreateRejectsFlagsOfOtherSetups(t *testing.T) {
 			wantErr: `unknown setup "hosted-cluster"`,
 		},
 		"release with setup standalone on azure": {
-			args:    []string{"--platform", "azure", "--setup", "standalone"},
+			args:    []string{"--platform", "azure", "--distribution", "aks", "--setup", "standalone"},
 			wantErr: "--release does not apply to setup standalone on azure",
 		},
 		"OIDC bucket with setup standalone": {
@@ -648,7 +667,7 @@ func TestCreateRejectsFlagsOfOtherSetups(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			env := newTestEnv(t)
-			args := append([]string{"create",
+			args := append([]string{"create", "--distribution", "openshift", "--platform", "aws",
 				"--release", "5.1.0-ec.0",
 				"--region", "eu-central-1",
 				"--name", "test-mgmt",
@@ -670,7 +689,7 @@ func TestCreateRejectsFlagsOfOtherSetups(t *testing.T) {
 func TestCreateCreatesHostedClusterWithAutoNode(t *testing.T) {
 	env := newTestEnv(t)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -691,7 +710,7 @@ func TestCreateCreatesHostedClusterWithAutoNode(t *testing.T) {
 		PullSecret:   env.pullSecret,
 		ReleaseImage: "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
 	}
-	if params != want {
+	if !reflect.DeepEqual(params, want) {
 		t.Errorf("hypershift create cluster:\ngot:  %+v\nwant: %+v", params, want)
 	}
 	if want := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/install/auth/kubeconfig"); call.kubeconfig != want {
@@ -703,7 +722,7 @@ func TestCreateRequiresHypershiftBinary(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.path = ""
 
-	_, err := env.runErr(t, "create",
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -727,7 +746,7 @@ func TestCreateUsesHypershiftFromConfig(t *testing.T) {
 	mustMkdir(t, filepath.Dir(configPath))
 	writeFile(t, configPath, "hypershift: "+path+"\n", 0o600)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -736,6 +755,155 @@ func TestCreateUsesHypershiftFromConfig(t *testing.T) {
 
 	if got := single(t, env.hypershift.clusters).path; got != path {
 		t.Errorf("hypershift binary: got %s, want %s", got, path)
+	}
+}
+
+// TestCreateRemembersHypershiftFromFlag expects destroy to find the binary
+// that create got with --hypershift.
+func TestCreateRemembersHypershiftFromFlag(t *testing.T) {
+	env := newTestEnv(t)
+	const path = "/opt/hypershift/bin/hypershift"
+	env.hypershift.path = ""
+	env.hypershift.binaries = append(env.hypershift.binaries, path)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", path,
+	)
+	env.run(t, "destroy", "--cluster", "test-mgmt", "--yes")
+
+	if got := single(t, env.hypershift.destroys).path; got != path {
+		t.Errorf("hypershift binary of destroy: got %s, want %s", got, path)
+	}
+}
+
+// TestCreateRemembersRelativeHypershiftFromFlag expects the config file to
+// hold the absolute path, so that destroy finds the binary from any directory.
+func TestCreateRemembersRelativeHypershiftFromFlag(t *testing.T) {
+	env := newTestEnv(t)
+	dir := t.TempDir()
+	absolute := filepath.Join(dir, "bin", "hypershift")
+	env.hypershift.path = ""
+	env.hypershift.binaries = append(env.hypershift.binaries, absolute)
+	t.Chdir(dir)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", "bin/hypershift",
+	)
+	t.Chdir(t.TempDir())
+	env.run(t, "destroy", "--cluster", "test-mgmt", "--yes")
+
+	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
+	if got := readFile(t, configPath); got != "hypershift: "+absolute {
+		t.Errorf("config file: got %q, want the absolute path %s", got, absolute)
+	}
+	if got := single(t, env.hypershift.destroys).path; got != absolute {
+		t.Errorf("hypershift binary of destroy: got %s, want %s", got, absolute)
+	}
+}
+
+// TestCreateKeepsHypershiftOfConfig expects --hypershift not to replace the
+// binary in the config file.
+// TestCreateResolvesBareHypershiftNameInPath expects a bare name passed with
+// --hypershift to be looked up in PATH, not in the working directory.
+func TestCreateResolvesBareHypershiftNameInPath(t *testing.T) {
+	env := newTestEnv(t)
+	const path = "/opt/hypershift/bin/hypershift"
+	env.hypershift.path = path
+	env.hypershift.binaries = []string{path}
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", "hypershift",
+	)
+
+	if got := single(t, env.hypershift.clusters).path; got != path {
+		t.Errorf("hypershift binary: got %s, want %s", got, path)
+	}
+}
+func TestCreateKeepsHypershiftOfConfig(t *testing.T) {
+	env := newTestEnv(t)
+	const configured, flagged = "/opt/hypershift/bin/hypershift", "/opt/other/bin/hypershift"
+	env.hypershift.binaries = append(env.hypershift.binaries, configured, flagged)
+	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
+	mustMkdir(t, filepath.Dir(configPath))
+	writeFile(t, configPath, "hypershift: "+configured+"\n", 0o600)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", flagged,
+	)
+
+	if got := single(t, env.hypershift.clusters).path; got != flagged {
+		t.Errorf("hypershift binary: got %s, want %s", got, flagged)
+	}
+	if got := readFile(t, configPath); got != "hypershift: "+configured {
+		t.Errorf("config file: got %q, want the configured binary", got)
+	}
+}
+
+// TestCreateRejectsBareHypershiftNameNotInPath expects a bare name passed with
+// --hypershift that PATH does not resolve to fail, not to run a file of that
+// name in the working directory.
+func TestCreateRejectsBareHypershiftNameNotInPath(t *testing.T) {
+	env := newTestEnv(t)
+	t.Chdir(t.TempDir())
+	inWorkingDirectory, err := filepath.Abs("hypershift-local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, inWorkingDirectory, "#!/bin/sh\n", 0o700)
+	env.hypershift.binaries = append(env.hypershift.binaries, inWorkingDirectory)
+
+	_, err = env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", "hypershift-local",
+	)
+
+	if err == nil || !strings.Contains(err.Error(), "hypershift-local") {
+		t.Errorf("expected an error naming hypershift-local, got %v", err)
+	}
+	if got := len(env.hypershift.installs); got != 0 {
+		t.Errorf("expected no hypershift run, got %d installs", got)
+	}
+}
+
+// TestCreateRejectsHypershiftInRelativePathEntry expects a binary that PATH
+// finds in a relative directory, which exec.LookPath reports with exec.ErrDot,
+// not to run.
+func TestCreateRejectsHypershiftInRelativePathEntry(t *testing.T) {
+	env := newTestEnv(t)
+	env.hypershift.relativePath = "bin/hypershift"
+	env.hypershift.binaries = append(env.hypershift.binaries, "bin/hypershift")
+
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+	)
+
+	if err == nil || !strings.Contains(err.Error(), "hypershift binary not found in PATH") {
+		t.Errorf("expected the missing binary error, got %v", err)
+	}
+	if got := len(env.hypershift.installs); got != 0 {
+		t.Errorf("expected no hypershift run, got %d installs", got)
 	}
 }
 
@@ -752,7 +920,7 @@ func TestCreateSkipsInstalledCluster(t *testing.T) {
 
 func TestCreateRefusesIncompleteInstallation(t *testing.T) {
 	env := newTestEnv(t)
-	args := []string{"create",
+	args := []string{"create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -779,7 +947,7 @@ func TestCreateSecondManagementCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "other-mgmt",
@@ -814,7 +982,7 @@ func TestCreateFailsEarlyWhenReleaseImageIsNotPullable(t *testing.T) {
 	env := newTestEnv(t)
 	env.images.pullErr = errors.New("the release image cannot be pulled:\nerror: unable to read image: unauthorized: authentication required")
 
-	_, err := env.runErr(t, "create",
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "registry.ci.openshift.org/ocp/release-5:5.1.0-0.nightly-2026-09-25-074941",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -834,7 +1002,7 @@ func TestCreateFailsEarlyWhenReleaseImageIsNotPullable(t *testing.T) {
 func TestCreateChecksReleaseImageWithPullSecret(t *testing.T) {
 	env := newTestEnv(t)
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",

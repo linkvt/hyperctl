@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -39,6 +40,25 @@ func TestDestroyHostedDestroysOnlyHostedCluster(t *testing.T) {
 	env.run(t, "kubeconfig", "--cluster", "test-mgmt")
 	if got := env.images.destroys; len(got) != 0 {
 		t.Errorf("expected no management cluster destroy, got %v", got)
+	}
+}
+
+// TestDestroyDoesNotSaveHypershiftFromFlag expects destroy to use the
+// --hypershift binary for its run and to leave the config file alone.
+func TestDestroyDoesNotSaveHypershiftFromFlag(t *testing.T) {
+	env := newTestEnv(t)
+	const path = "/opt/hypershift/bin/hypershift"
+	env.hypershift.binaries = append(env.hypershift.binaries, path)
+	env.createClusters(t)
+
+	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes", "--hypershift", path)
+
+	if got := single(t, env.hypershift.destroys).path; got != path {
+		t.Errorf("hypershift binary of destroy: got %s, want %s", got, path)
+	}
+	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
+	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+		t.Errorf("expected no config file, got stat error %v", err)
 	}
 }
 
@@ -147,7 +167,7 @@ func TestDestroyRequiresConfirmationWhenNotInteractive(t *testing.T) {
 func TestDestroyDestroysIncompleteManagementCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.images.installErr = errors.New("openshift-install create cluster: exit status 1")
-	if _, err := env.runErr(t, "create",
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -166,7 +186,7 @@ func TestDestroyDestroysIncompleteManagementCluster(t *testing.T) {
 func TestDestroySkipsHostedClusterThatWasNeverCreated(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.installErr = errors.New("hypershift install: exit status 1")
-	if _, err := env.runErr(t, "create",
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -188,7 +208,7 @@ func TestDestroySkipsHostedClusterThatWasNeverCreated(t *testing.T) {
 
 func TestDestroySkipsManagementClusterThatWasNeverInstalled(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -216,7 +236,7 @@ func TestDestroySkipsManagementClusterThatWasNeverInstalled(t *testing.T) {
 
 func TestDestroySkipsHostedClusterWithoutRecord(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -282,7 +302,7 @@ func TestCreateAfterDestroyHostedReusesManagementClusterSettings(t *testing.T) {
 		params.InfraID = ""
 		creates = append(creates, params)
 	}
-	if len(creates) != 2 || creates[1] != creates[0] {
+	if len(creates) != 2 || !reflect.DeepEqual(creates[1], creates[0]) {
 		t.Errorf("expected the hosted cluster to be recreated with the same parameters, got %+v", creates)
 	}
 }
@@ -290,7 +310,7 @@ func TestCreateAfterDestroyHostedReusesManagementClusterSettings(t *testing.T) {
 // createClusters creates a management and a hosted cluster.
 func (e *testEnv) createClusters(t *testing.T) {
 	t.Helper()
-	e.run(t, "create",
+	e.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -436,7 +456,7 @@ func TestDestroySharedWithYesRequiresPlatform(t *testing.T) {
 // resources while an AWS management cluster exists.
 func TestDestroySharedIgnoresClustersOfOtherPlatforms(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
 	env.run(t, "destroy", "shared", "--platform", "azure", "--yes")
 
@@ -445,9 +465,35 @@ func TestDestroySharedIgnoresClustersOfOtherPlatforms(t *testing.T) {
 	}
 }
 
+// TestDestroySharedAWSRefusesWhileClusterWithoutPlatformExists expects the
+// record of an earlier version that lacks the platform to be an AWS cluster.
+func TestDestroySharedAWSRefusesWhileClusterWithoutPlatformExists(t *testing.T) {
+	env := newTestEnv(t)
+	env.writeRecordWithoutPlatform(t)
+
+	_, err := env.runErr(t, "destroy", "shared", "--platform", "aws", "--yes")
+
+	if err == nil || !strings.Contains(err.Error(), "clusters on aws exist, destroy them first: old-mgmt") {
+		t.Errorf("expected the cluster to be listed, got %v", err)
+	}
+	if len(env.aws.deletedBuckets) != 0 {
+		t.Errorf("expected no shared resource deleted, got %v", env.aws.deletedBuckets)
+	}
+}
+
+// TestDestroySharedSkipsDirectoriesWithoutRecord expects a cluster directory
+// whose creation never started not to look like a cluster of the platform, so
+// it does not block destroying the shared resources.
+func TestDestroySharedSkipsDirectoriesWithoutRecord(t *testing.T) {
+	env := newTestEnv(t)
+	mustMkdir(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/stray"))
+
+	env.run(t, "destroy", "shared", "--platform", "aws", "--yes")
+}
+
 func TestDestroyRejectsPlatformForClusters(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
 	_, err := env.runErr(t, "destroy", "--platform", "aws", "--yes")
 

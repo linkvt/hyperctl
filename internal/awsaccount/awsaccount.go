@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/eks"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
@@ -28,6 +29,7 @@ const (
 type Account struct {
 	sts     *sts.Client
 	ec2     *ec2.Client
+	eks     *eks.Client
 	iam     *iam.Client
 	s3      *s3.Client
 	route53 *route53.Client
@@ -38,10 +40,23 @@ func New(cfg aws.Config) *Account {
 	return &Account{
 		sts:     sts.NewFromConfig(cfg),
 		ec2:     ec2.NewFromConfig(cfg),
+		eks:     eks.NewFromConfig(cfg),
 		iam:     iam.NewFromConfig(cfg),
 		s3:      s3.NewFromConfig(cfg),
 		route53: route53.NewFromConfig(cfg),
 	}
+}
+
+// ec2In returns the EC2 client for region, which may differ from the region of
+// the config.
+func (a *Account) ec2In(region string) *ec2.Client {
+	return ec2.New(a.ec2.Options(), func(o *ec2.Options) { o.Region = region })
+}
+
+// eksIn returns the EKS client for region, which may differ from the region of
+// the config.
+func (a *Account) eksIn(region string) *eks.Client {
+	return eks.New(a.eks.Options(), func(o *eks.Options) { o.Region = region })
 }
 
 // CallerIdentity returns the ARN of the credentials in use.

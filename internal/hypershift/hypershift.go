@@ -34,6 +34,14 @@ type InstallParams struct {
 	// StandaloneKarpenterOperator deploys the standalone karpenter-operator
 	// instead of the one embedded in the HyperShift operator image.
 	StandaloneKarpenterOperator bool
+	// PullSecret is an optional path to a pull secret.
+	PullSecret string
+	// ExternalDNSDomainFilter enables External DNS with the AWS provider for
+	// the records within this domain, using AWSCredentialsFile.
+	// ExternalDNSTXTOwnerID marks the records as owned, hypershift picks a
+	// random ID per run without it.
+	ExternalDNSDomainFilter string
+	ExternalDNSTXTOwnerID   string
 }
 
 // Install installs the HyperShift operator and waits until it is available.
@@ -47,6 +55,19 @@ func (c CLI) Install(ctx context.Context, p InstallParams) error {
 	}
 	if p.StandaloneKarpenterOperator {
 		args = append(args, "--enable-standalone-karpenter-operator")
+	}
+	if p.PullSecret != "" {
+		args = append(args, "--pull-secret", p.PullSecret)
+	}
+	if p.ExternalDNSDomainFilter != "" {
+		args = append(args,
+			"--external-dns-provider", "aws",
+			"--external-dns-credentials", p.AWSCredentialsFile,
+			"--external-dns-domain-filter", p.ExternalDNSDomainFilter,
+		)
+		if p.ExternalDNSTXTOwnerID != "" {
+			args = append(args, "--external-dns-txt-owner-id", p.ExternalDNSTXTOwnerID)
+		}
 	}
 	return c.run(ctx, append(args, "--wait-until-available")...)
 }
@@ -62,6 +83,11 @@ type CreateClusterParams struct {
 	ReleaseImage string
 	// SSHKey is an optional path to an SSH public key.
 	SSHKey string
+	// ExternalDNSDomain holds the records of the control plane endpoints.
+	ExternalDNSDomain string
+	// Annotations are set on the hosted cluster as key=value, each as its own
+	// flag in order.
+	Annotations []string
 }
 
 // createClusterTimeout bounds waiting for the hosted cluster to become
@@ -82,6 +108,12 @@ func (c CLI) CreateCluster(ctx context.Context, p CreateClusterParams) error {
 		"--auto-node",
 		"--wait",
 		"--timeout", createClusterTimeout.String(),
+	}
+	if p.ExternalDNSDomain != "" {
+		args = append(args, "--external-dns-domain", p.ExternalDNSDomain)
+	}
+	for _, annotation := range p.Annotations {
+		args = append(args, "--annotations", annotation)
 	}
 	if p.SSHKey != "" {
 		args = append(args, "--ssh-key", p.SSHKey)

@@ -8,7 +8,7 @@ import (
 func TestCreateReportsProgress(t *testing.T) {
 	env := newTestEnv(t)
 
-	out := env.run(t, "create",
+	out := env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -40,7 +40,7 @@ func TestCreateReportsCachedInstaller(t *testing.T) {
 	env.createClusters(t)
 	env.run(t, "destroy", "--yes")
 
-	out := env.run(t, "create", "--name", "second", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
+	out := env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--name", "second", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
 
 	if want := "✓ Using cached openshift-install 5.1.0-ec.0"; !strings.Contains(out, want) {
 		t.Errorf("expected %q in output:\n%s", want, out)

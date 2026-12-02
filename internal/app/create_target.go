@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 
 	"charm.land/huh/v2"
 	"github.com/urfave/cli/v3"
@@ -15,15 +18,23 @@ import (
 // an existing cluster and the other creates a new one.
 var errClusterAndName = errors.New("--cluster adds to an existing cluster, --name names a new one, set only one")
 
+// maxClusterNameLength keeps the longest IAM role name of an EKS cluster,
+// <name>-eks-cluster, within the 64 characters IAM allows.
+const maxClusterNameLength = 52
+
+// validClusterName matches the characters cluster names allow.
+var validClusterName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
 // createTarget are the clusters a create run creates. A new run creates a
 // standalone or management cluster and, for setup hosted, a hosted cluster.
 // A run that adds to an existing cluster installs the HyperShift operator
 // on it and, for setup hosted, creates a hosted cluster.
 type createTarget struct {
-	platform   string
-	name       string
-	hostedName string
-	setup      setup
+	platform     string
+	distribution string
+	name         string
+	hostedName   string
+	setup        setup
 	// add marks a run that adds to the existing cluster mgmt.
 	add  bool
 	mgmt storedCluster
@@ -34,6 +45,16 @@ type createTarget struct {
 func resolveCreateTarget(ctx context.Context, p progress, cmd *cli.Command, deps Deps, clusters clusterList, st state) (createTarget, error) {
 	if cmd.IsSet("cluster") && cmd.IsSet("name") {
 		return createTarget{}, errClusterAndName
+	}
+	if _, err := matchingPlatformDistributions(cmd); err != nil {
+		return createTarget{}, err
+	}
+	// A run that learns the distribution from a record or a prompt checks the
+	// node size flags later.
+	if cmd.IsSet("distribution") {
+		if err := checkNodeSizeFlags(cmd, cmd.String("distribution")); err != nil {
+			return createTarget{}, err
+		}
 	}
 	mgmt, add, err := resolveCreateMode(ctx, cmd, deps, clusters, st)
 	if err != nil {
@@ -93,14 +114,20 @@ func resolveCreateMode(ctx context.Context, cmd *cli.Command, deps Deps, cluster
 	return mgmt, add, err
 }
 
-// resolveAddTarget takes the platform from the record of the existing
-// cluster and resolves what to add to it.
+// resolveAddTarget takes the platform and distribution from the record of
+// the existing cluster and resolves what to add to it.
 func resolveAddTarget(ctx context.Context, p progress, cmd *cli.Command, deps Deps, clusters clusterList, mgmt storedCluster) (createTarget, error) {
-	platform := mgmt.record.Platform
+	platform, distribution := mgmt.record.platform(), mgmt.record.distribution()
 	if cmd.IsSet("platform") && cmd.String("platform") != platform {
-		return createTarget{}, fmt.Errorf("%s runs on %s, create a cluster on %s with --name", mgmt.clusterRef, platform, cmd.String("platform"))
+		return createTarget{}, fmt.Errorf("%s runs on %s, create a cluster on %s with %s and --name", mgmt.clusterRef, platform, cmd.String("platform"), platformFlags(cmd.String("platform")))
 	}
-	p.done("Platform %s (%s)", platform, mgmt.clusterRef)
+	if cmd.IsSet("distribution") && cmd.String("distribution") != distribution {
+		return createTarget{}, fmt.Errorf("%s runs %s, create a cluster with %s and --name", mgmt.clusterRef, distribution, newClusterFlags(cmd.String("distribution")))
+	}
+	if err := checkNodeSizeFlags(cmd, distribution); err != nil {
+		return createTarget{}, err
+	}
+	p.done("Platform %s, distribution %s (%s)", platform, distribution, mgmt.clusterRef)
 	s, err := resolveAddSetup(ctx, cmd, deps)
 	if err != nil {
 		return createTarget{}, err
@@ -108,7 +135,10 @@ func resolveAddTarget(ctx context.Context, p progress, cmd *cli.Command, deps De
 	if err := checkSetupFlags(cmd, s); err != nil {
 		return createTarget{}, err
 	}
-	t := createTarget{platform: platform, name: mgmt.mgmt, setup: s, add: true, mgmt: mgmt}
+	if err := checkDistributionFlags(cmd, distribution, s); err != nil {
+		return createTarget{}, err
+	}
+	t := createTarget{platform: platform, distribution: distribution, name: mgmt.mgmt, setup: s, add: true, mgmt: mgmt}
 	if !s.hosted() {
 		return t, nil
 	}
@@ -116,10 +146,55 @@ func resolveAddTarget(ctx context.Context, p progress, cmd *cli.Command, deps De
 	return t, err
 }
 
-// resolveNewTarget resolves the platform, setup and names of new clusters.
+// newClusterFlags returns the flags that create a new cluster with the
+// distribution without a prompt: the distribution eks or aks implies the
+// platform, openshift needs --platform.
+func newClusterFlags(distribution string) string {
+	if distribution == distributionOpenShift {
+		return "--platform " + platformAWS + " --distribution " + distribution
+	}
+	return "--distribution " + distribution
+}
+
+// platformFlags returns the flags that create a new cluster on the platform
+// without a prompt, expecting one of its distributions: openshift needs
+// --platform, the distributions eks and aks imply it.
+func platformFlags(platform string) string {
+	var candidates []platformDistribution
+	for _, d := range platformDistributions {
+		if d.platform == platform {
+			candidates = append(candidates, d)
+		}
+	}
+	distributions := distributionsOf(candidates)
+	flags := "--distribution " + orList(distributions)
+	if slices.Contains(distributions, distributionOpenShift) {
+		flags = "--platform " + platform + " " + flags
+	}
+	return flags
+}
+
+// checkKnownPlatformDistribution fails for a --platform or --distribution
+// value that is not one of the known ones.
+func checkKnownPlatformDistribution(cmd *cli.Command) error {
+	platform, distribution := cmd.String("platform"), cmd.String("distribution")
+	if cmd.IsSet("platform") && !slices.Contains(platformsOf(platformDistributions), platform) {
+		return fmt.Errorf("unknown platform %q, expected %s", platform, orList(platformsOf(platformDistributions)))
+	}
+	if cmd.IsSet("distribution") && !slices.Contains(distributionsOf(platformDistributions), distribution) {
+		return fmt.Errorf("unknown distribution %q, expected %s", distribution, orList(distributionsOf(platformDistributions)))
+	}
+	return nil
+}
+
+// resolveNewTarget resolves the platform, distribution, setup and names of
+// new clusters.
 func resolveNewTarget(ctx context.Context, cmd *cli.Command, deps Deps, clusters clusterList, st state) (createTarget, error) {
-	platform, err := resolvePlatform(ctx, cmd, deps)
+	pd, err := resolvePlatformDistribution(ctx, cmd, deps)
 	if err != nil {
+		return createTarget{}, err
+	}
+	if err := checkNodeSizeFlags(cmd, pd.distribution); err != nil {
 		return createTarget{}, err
 	}
 	s, err := resolveSetup(ctx, cmd, deps, st)
@@ -127,6 +202,9 @@ func resolveNewTarget(ctx context.Context, cmd *cli.Command, deps Deps, clusters
 		return createTarget{}, err
 	}
 	if err := checkSetupFlags(cmd, s); err != nil {
+		return createTarget{}, err
+	}
+	if err := checkDistributionFlags(cmd, pd.distribution, s); err != nil {
 		return createTarget{}, err
 	}
 	name := ""
@@ -137,7 +215,7 @@ func resolveNewTarget(ctx context.Context, cmd *cli.Command, deps Deps, clusters
 	if err != nil {
 		return createTarget{}, err
 	}
-	t := createTarget{platform: platform, name: name, setup: s}
+	t := createTarget{platform: pd.platform, distribution: pd.distribution, name: name, setup: s}
 	if !s.hosted() {
 		return t, nil
 	}
@@ -145,15 +223,113 @@ func resolveNewTarget(ctx context.Context, cmd *cli.Command, deps Deps, clusters
 	return t, err
 }
 
+// resolvePlatformDistribution returns the platform and distribution of new
+// clusters from the flags. What the flags leave open it asks for in one
+// prompt if it may prompt, which offers the combinations that match the
+// flags, and fails otherwise: without a prompt nothing is defaulted, the
+// distribution eks or aks implies the platform, openshift needs --platform.
+func resolvePlatformDistribution(ctx context.Context, cmd *cli.Command, deps Deps) (platformDistribution, error) {
+	candidates, err := matchingPlatformDistributions(cmd)
+	if err != nil {
+		return platformDistribution{}, err
+	}
+	if prompts(cmd, deps) {
+		if len(candidates) == 1 {
+			return candidates[0], nil
+		}
+		return promptPlatformDistribution(ctx, candidates)
+	}
+	switch {
+	case cmd.IsSet("platform") && !cmd.IsSet("distribution"):
+		return platformDistribution{}, fmt.Errorf("--distribution is required with --platform %s, expected %s", cmd.String("platform"), orList(distributionsOf(candidates)))
+	case !cmd.IsSet("distribution"):
+		return platformDistribution{}, fmt.Errorf("--distribution is required, expected %s", orList(distributionsOf(platformDistributions)))
+	case !cmd.IsSet("platform") && cmd.String("distribution") == distributionOpenShift:
+		return platformDistribution{}, fmt.Errorf("--distribution %s needs --platform, expected %s", distributionOpenShift, orList(platformsOf(candidates)))
+	}
+	return candidates[0], nil
+}
+
+// matchingPlatformDistributions returns the combinations that match the
+// --platform and --distribution flags, and fails for values that are unknown
+// or do not combine.
+func matchingPlatformDistributions(cmd *cli.Command) ([]platformDistribution, error) {
+	if err := checkKnownPlatformDistribution(cmd); err != nil {
+		return nil, err
+	}
+	platform, distribution := cmd.String("platform"), cmd.String("distribution")
+	var candidates []platformDistribution
+	for _, d := range platformDistributions {
+		if (!cmd.IsSet("platform") || d.platform == platform) && (!cmd.IsSet("distribution") || d.distribution == distribution) {
+			candidates = append(candidates, d)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("--distribution %s is not supported on --platform %s, expected %s", distribution, platform, orList(combinations(platformDistributions)))
+	}
+	return candidates, nil
+}
+
+// promptPlatformDistribution asks for one of the combinations.
+func promptPlatformDistribution(ctx context.Context, choices []platformDistribution) (platformDistribution, error) {
+	var options []huh.Option[platformDistribution]
+	for _, d := range choices {
+		options = append(options, huh.NewOption(d.label(), d))
+	}
+	selected := choices[0]
+	err := huh.NewForm(huh.NewGroup(
+		huh.NewSelect[platformDistribution]().Title("Platform").Options(options...).Value(&selected),
+	)).RunWithContext(ctx)
+	return selected, err
+}
+
+// distributionsOf returns the distinct distributions of the combinations.
+func distributionsOf(ds []platformDistribution) []string {
+	return distinct(ds, func(d platformDistribution) string { return d.distribution })
+}
+
+// platformsOf returns the distinct platforms of the combinations.
+func platformsOf(ds []platformDistribution) []string {
+	return distinct(ds, func(d platformDistribution) string { return d.platform })
+}
+
+func distinct(ds []platformDistribution, key func(platformDistribution) string) []string {
+	var names []string
+	for _, d := range ds {
+		if !slices.Contains(names, key(d)) {
+			names = append(names, key(d))
+		}
+	}
+	return names
+}
+
+// combinations returns the combinations as in error messages.
+func combinations(ds []platformDistribution) []string {
+	var names []string
+	for _, d := range ds {
+		names = append(names, d.String())
+	}
+	return names
+}
+
+// orList joins items as in "a, b or c".
+func orList(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
+}
+
 // resolveHostedName returns the name of a new hosted cluster of the
-// management cluster mgmt, by default the first free <mgmt>-workload.
+// management cluster mgmt, by default the first free <mgmt>-workload with the
+// name of the management cluster shortened to fit maxClusterNameLength.
 func resolveHostedName(ctx context.Context, cmd *cli.Command, deps Deps, clusters clusterList, mgmt string) (string, error) {
-	name := mgmt + "-workload"
+	name := defaultHostedName(mgmt, 1)
 	for i := 2; ; i++ {
 		if _, found := clusters.find(name); !found {
 			break
 		}
-		name = mgmt + "-workload-" + strconv.Itoa(i)
+		name = defaultHostedName(mgmt, i)
 	}
 	ref := func(name string) clusterRef { return hostedCluster(mgmt, name) }
 	name, err := resolveNewName(ctx, cmd, deps, clusters, "hosted-name", "Hosted cluster name", ref, name)
@@ -166,11 +342,34 @@ func resolveHostedName(ctx context.Context, cmd *cli.Command, deps Deps, cluster
 	return name, nil
 }
 
+// defaultHostedName returns <mgmt>-workload for n = 1 and
+// <mgmt>-workload-<n> for further hosted clusters. It shortens mgmt, without
+// a trailing hyphen, so that the name has at most maxClusterNameLength
+// characters.
+func defaultHostedName(mgmt string, n int) string {
+	suffix := "-workload"
+	if n > 1 {
+		suffix += "-" + strconv.Itoa(n)
+	}
+	prefix := mgmt[:min(len(mgmt), maxClusterNameLength-len(suffix))]
+	return strings.TrimRight(prefix, "-") + suffix
+}
+
 // resolveNewName returns the name of a cluster to create from the flag, or
 // asks for it if it may prompt, prefilled with the default. ref names the
 // cluster to create. It fails for names of existing clusters.
 func resolveNewName(ctx context.Context, cmd *cli.Command, deps Deps, clusters clusterList, flag, title string, ref func(string) clusterRef, name string) (string, error) {
 	validate := func(name string) error {
+		if err := checkClusterName(name); err != nil {
+			return err
+		}
+		return checkNewName(clusters, ref(name), flag)
+	}
+	// validateFlag names the flag that sets the name or its default.
+	validateFlag := func(name string) error {
+		if err := checkClusterName(name); err != nil {
+			return fmt.Errorf("--%s %q: %w", flag, name, err)
+		}
 		return checkNewName(clusters, ref(name), flag)
 	}
 	if cmd.IsSet(flag) {
@@ -178,7 +377,7 @@ func resolveNewName(ctx context.Context, cmd *cli.Command, deps Deps, clusters c
 		if name == "" {
 			return "", fmt.Errorf("--%s must not be empty", flag)
 		}
-		return name, validate(name)
+		return name, validateFlag(name)
 	}
 	if prompts(cmd, deps) {
 		err := huh.NewForm(huh.NewGroup(
@@ -191,22 +390,45 @@ func resolveNewName(ctx context.Context, cmd *cli.Command, deps Deps, clusters c
 		)).RunWithContext(ctx)
 		return name, err
 	}
-	return name, validate(name)
+	return name, validateFlag(name)
 }
 
-// checkNewName fails if a cluster with the name of c exists. A cluster
-// whose creation never started has no record and may be created again.
-func checkNewName(clusters clusterList, c clusterRef, flag string) error {
-	existing, found := clusters.find(c.name())
+// checkClusterName fails unless name has lowercase letters, digits and
+// hyphens and starts with a letter or digit, and has at most
+// maxClusterNameLength characters. A management cluster's name is a label of
+// its External DNS zone, which Route53 stores in lowercase, so names that
+// differ only in case would share that zone, and EKS rejects other
+// characters in the name of a cluster.
+func checkClusterName(name string) error {
 	switch {
-	case !found || (!existing.recorded && existing.clusterRef == c):
+	case !validClusterName.MatchString(name):
+		return fmt.Errorf("cluster names are lowercase letters, digits and hyphens, starting with a letter or digit, %q is not", name)
+	case len(name) > maxClusterNameLength:
+		return fmt.Errorf("cluster names have at most %d characters, %q has %d", maxClusterNameLength, name, len(name))
+	}
+	return nil
+}
+
+// checkNewName fails if a cluster with the name of c exists, whatever the
+// case of the name in its record, as clusters recorded by earlier versions
+// may have uppercase names that share DNS records with the lowercase name. A
+// cluster whose creation never started has no record and may be created
+// again.
+func checkNewName(clusters clusterList, c clusterRef, flag string) error {
+	i := slices.IndexFunc(clusters, func(existing storedCluster) bool { return strings.EqualFold(existing.name(), c.name()) })
+	if i < 0 {
+		return nil
+	}
+	existing := clusters[i]
+	switch {
+	case !existing.recorded && existing.clusterRef == c:
 		return nil
 	case !existing.installed():
 		return incompleteError(existing.clusterRef)
 	case flag == "name":
-		return fmt.Errorf("%s exists, add to it with --cluster %s or choose another --name", c.name(), c.name())
+		return fmt.Errorf("%s exists, add to it with --cluster %s or choose another --name", existing.name(), existing.name())
 	default:
-		return fmt.Errorf("%s exists, choose another --%s", c.name(), flag)
+		return fmt.Errorf("%s exists, choose another --%s", existing.name(), flag)
 	}
 }
 

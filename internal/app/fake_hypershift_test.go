@@ -25,6 +25,9 @@ type fakeHypershift struct {
 	azure   *fakeAzure
 	// path is the hypershift binary in PATH, none if empty.
 	path string
+	// relativePath is a hypershift binary in a relative directory of PATH,
+	// which exec.LookPath reports with exec.ErrDot.
+	relativePath string
 	// binaries are the paths of working hypershift binaries.
 	binaries []string
 	// installErr fails Install, createClusterErr CreateCluster and
@@ -73,6 +76,9 @@ func newFakeHypershift(cluster *fakeCluster, azure *fakeAzure) *fakeHypershift {
 
 // lookPath finds the hypershift binary in PATH.
 func (f *fakeHypershift) lookPath(file string) (string, error) {
+	if file == "hypershift" && f.relativePath != "" {
+		return f.relativePath, exec.ErrDot
+	}
 	if file != "hypershift" || f.path == "" {
 		return "", &exec.Error{Name: file, Err: exec.ErrNotFound}
 	}

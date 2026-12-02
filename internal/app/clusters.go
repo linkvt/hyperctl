@@ -37,6 +37,9 @@ type clusterRecord struct {
 	// HypershiftOperator reports whether a management cluster has the
 	// HyperShift operator, see hasOperator.
 	HypershiftOperator *bool `json:"hypershiftOperator,omitempty"`
+	// Distribution is the distribution of a management cluster, see
+	// distribution.
+	Distribution string `json:"distribution,omitempty"`
 	// UpdatedAt is the time of the last change, set when saving the record.
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -179,7 +182,7 @@ func incompleteError(c clusterRef) error {
 // Azure hosted cluster.
 func (s clusterStore) begin(c clusterRef, r clusterRecord) error {
 	switch {
-	case c.hosted == "" && r.Platform == platformAWS && r.PullSecret == "":
+	case c.hosted == "" && r.distribution() == distributionOpenShift && r.PullSecret == "":
 		return fmt.Errorf("%s needs the pull secret", c)
 	case c.hosted != "" && r.InfraID == "":
 		return fmt.Errorf("%s needs an infra ID", c)
@@ -227,6 +230,21 @@ func (s clusterStore) markOperatorInstalled(c clusterRef, baseDomain, pullSecret
 	record.HypershiftOperator = new(true)
 	record.BaseDomain = baseDomain
 	record.PullSecret = pullSecret
+	return s.save(c, record)
+}
+
+// recordBaseDomain records the base domain of a management cluster, for
+// resources in its DNS zone that are created before the operator is
+// installed and must be deleted with the cluster.
+func (s clusterStore) recordBaseDomain(c clusterRef, baseDomain string) error {
+	record, found, err := s.load(c)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("%s has no record", c)
+	}
+	record.BaseDomain = baseDomain
 	return s.save(c, record)
 }
 

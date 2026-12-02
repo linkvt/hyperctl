@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,13 +17,13 @@ func TestCreateClustersOnDifferentPlatforms(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 
-	env.run(t, "create", "--platform", "azure", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 
 	want := "" +
-		"  NAME                   PLATFORM  SETUP       PHASE\n" +
-		"* test-aks               azure     standalone  Installed\n" +
-		"  test-mgmt              aws       management  Installed\n" +
-		"  └─ test-mgmt-workload                        Installed\n"
+		"  NAME                   PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
+		"* test-aks               azure     aks           standalone  Installed\n" +
+		"  test-mgmt              aws       openshift     management  Installed\n" +
+		"  └─ test-mgmt-workload                                      Installed\n"
 	if out := env.run(t, "list"); out != want {
 		t.Errorf("list:\ngot:\n%s\nwant:\n%s", out, want)
 	}
@@ -44,7 +45,7 @@ func TestCreateNewClusterTakesPlatformFromFlag(t *testing.T) {
 	env := newTestEnv(t)
 	env.createAzureClusters(t)
 
-	env.run(t, "create", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-aws", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-aws", "--pull-secret", env.pullSecret)
 
 	if got := len(env.images.creates); got != 1 {
 		t.Errorf("expected an OpenShift cluster on aws, got %d installations", got)
@@ -63,7 +64,7 @@ func TestCreateAddsToCurrentCluster(t *testing.T) {
 
 	out := env.run(t, "create")
 
-	if !strings.Contains(out, "Platform aws (management cluster test-mgmt)") {
+	if !strings.Contains(out, "Platform aws, distribution openshift (management cluster test-mgmt)") {
 		t.Errorf("expected the platform of test-mgmt, got:\n%s", out)
 	}
 	if got := len(env.images.creates); got != 1 {
@@ -117,7 +118,7 @@ func TestCreateAddsToManagementClusterOfHostedCluster(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env := newTestEnv(t)
 			env.hypershift.createClusterErr = tc.createClusterErr
-			_, _ = env.runErr(t, "create", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+			_, _ = env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 			env.hypershift.createClusterErr = nil
 
 			env.run(t, "create", "--cluster", "test-mgmt-workload")
@@ -138,11 +139,11 @@ func TestCreateAddsToManagementClusterOfHostedCluster(t *testing.T) {
 func TestCreateAddsToClusterOnAnotherPlatform(t *testing.T) {
 	env := newTestEnv(t)
 	env.createAzureClusters(t)
-	env.run(t, "create", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-aws", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-aws", "--pull-secret", env.pullSecret)
 
 	out := env.run(t, "create", "--cluster", "test-mgmt")
 
-	if !strings.Contains(out, "Platform azure (management cluster test-mgmt)") {
+	if !strings.Contains(out, "Platform azure, distribution aks (management cluster test-mgmt)") {
 		t.Errorf("expected the platform of test-mgmt, got:\n%s", out)
 	}
 	if got := len(env.azure.aksClusters); got != 1 {
@@ -181,7 +182,7 @@ func TestCreateAddsOnlyOperator(t *testing.T) {
 // a standalone cluster to install the HyperShift operator first.
 func TestCreateAddsOperatorWithHostedCluster(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
 	env.run(t, "create", "--cluster", "test-mgmt")
 
@@ -205,12 +206,12 @@ func TestCreateAddsOperatorWithHostedCluster(t *testing.T) {
 func TestCreateWithoutInstalledCurrentClusterCreatesNewCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.images.installErr = errors.New("openshift-install create cluster: exit status 1")
-	if _, err := env.runErr(t, "create", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret); err == nil {
+	if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret); err == nil {
 		t.Fatal("expected failing installer to fail create")
 	}
 	env.images.installErr = nil
 
-	env.run(t, "create", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
 
 	if got := env.currentCluster(t); got != "tester-karpenter" {
 		t.Errorf("current cluster: got %q, want tester-karpenter", got)
@@ -266,25 +267,196 @@ func TestCreateRejectsTargets(t *testing.T) {
 			args: []string{"--cluster", "test-mgmt", "--workers", "1"},
 			want: "--workers only applies to new clusters, create one with --name",
 		},
-		"platform of an existing cluster": {
-			args: []string{"--cluster", "test-mgmt", "--platform", "azure"},
-			want: "management cluster test-mgmt runs on aws, create a cluster on azure with --name",
-		},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			env := newTestEnv(t)
 			env.createClusters(t)
+			before := env.awsCalls()
 
-			out, err := env.runErr(t, append([]string{"create", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}, tc.args...)...)
+			_, err := env.runErr(t, append([]string{"create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}, tc.args...)...)
 
 			if err == nil || err.Error() != tc.want {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
-			if strings.Contains(out, "AWS identity") {
+			env.checkNoAWSCall(t, before)
+		})
+	}
+}
+
+// TestCreateRejectsPlatformAndDistribution expects new clusters to need a
+// distribution without a prompt and flags that do not combine to fail,
+// before any prompt, cloud or hypershift operation.
+func TestCreateRejectsPlatformAndDistribution(t *testing.T) {
+	tests := map[string]struct {
+		args        []string
+		interactive bool
+		wantErr     string
+	}{
+		"nothing without a terminal":  {wantErr: "--distribution is required, expected openshift, eks or aks"},
+		"nothing with yes":            {args: []string{"--yes"}, interactive: true, wantErr: "--distribution is required"},
+		"platform aws alone":          {args: []string{"--yes", "--platform", "aws"}, wantErr: "--distribution is required with --platform aws, expected openshift or eks"},
+		"platform azure alone":        {args: []string{"--yes", "--platform", "azure"}, wantErr: "--distribution is required with --platform azure, expected aks"},
+		"openshift without platform":  {args: []string{"--yes", "--distribution", "openshift"}, wantErr: "--distribution openshift needs --platform, expected aws"},
+		"eks on azure":                {args: []string{"--yes", "--platform", "azure", "--distribution", "eks"}, wantErr: "--distribution eks is not supported on --platform azure"},
+		"aks on aws":                  {args: []string{"--yes", "--platform", "aws", "--distribution", "aks"}, wantErr: "--distribution aks is not supported on --platform aws"},
+		"openshift on azure":          {args: []string{"--yes", "--platform", "azure", "--distribution", "openshift"}, wantErr: "--distribution openshift is not supported on --platform azure"},
+		"unknown platform":            {args: []string{"--yes", "--platform", "gcp", "--distribution", "eks"}, wantErr: `unknown platform "gcp", expected aws or azure`},
+		"unknown distribution":        {args: []string{"--yes", "--distribution", "gke"}, wantErr: `unknown distribution "gke", expected openshift, eks or aks`},
+		"contradiction with terminal": {args: []string{"--platform", "azure", "--distribution", "eks"}, interactive: true, wantErr: "--distribution eks is not supported on --platform azure"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+			env.interactive = tc.interactive
+
+			out, err := env.runErr(t, append([]string{"create", "--name", "test-new"}, tc.args...)...)
+
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("expected error %q, got %v", tc.wantErr, err)
+			}
+			if strings.Contains(out, "subscription") {
 				t.Errorf("expected no account check, got:\n%s", out)
 			}
+			env.checkNoAWSCall(t, 0)
+			if got := len(env.images.pullChecks) + len(env.images.creates) + len(env.azure.aksClusters) + len(env.hypershift.installs); got != 0 {
+				t.Errorf("expected no cloud or hypershift operation, got %d", got)
+			}
 		})
+	}
+}
+
+// TestCreateRejectsPlatformOrDistributionOfOtherCluster expects --platform
+// and --distribution of an existing cluster to be known values that match its
+// record.
+func TestCreateRejectsPlatformOrDistributionOfOtherCluster(t *testing.T) {
+	tests := map[string]struct {
+		existing func(*testEnv, *testing.T)
+		args     []string
+		wantErr  string
+	}{
+		"distribution eks for an OpenShift cluster": {
+			existing: (*testEnv).createClusters,
+			args:     []string{"--distribution", "eks"},
+			wantErr:  "management cluster test-mgmt runs openshift, create a cluster with --distribution eks and --name",
+		},
+		"distribution openshift for an AKS cluster": {
+			existing: (*testEnv).createAzureClusters,
+			args:     []string{"--distribution", "openshift"},
+			wantErr:  "management cluster test-mgmt runs aks, create a cluster with --platform aws --distribution openshift and --name",
+		},
+		"distribution openshift for an EKS cluster": {
+			existing: (*testEnv).createEKSCluster,
+			args:     []string{"--cluster", "test-eks", "--distribution", "openshift"},
+			wantErr:  "management cluster test-eks runs eks, create a cluster with --platform aws --distribution openshift and --name",
+		},
+		"platform azure for an OpenShift cluster": {
+			existing: (*testEnv).createClusters,
+			args:     []string{"--cluster", "test-mgmt", "--platform", "azure"},
+			wantErr:  "management cluster test-mgmt runs on aws, create a cluster on azure with --distribution aks and --name",
+		},
+		"platform azure for an EKS cluster": {
+			existing: (*testEnv).createEKSCluster,
+			args:     []string{"--platform", "azure"},
+			wantErr:  "management cluster test-eks runs on aws, create a cluster on azure with --distribution aks and --name",
+		},
+		"platform aws for an AKS cluster": {
+			existing: (*testEnv).createAzureClusters,
+			args:     []string{"--platform", "aws"},
+			wantErr:  "management cluster test-mgmt runs on azure, create a cluster on aws with --platform aws --distribution openshift or eks and --name",
+		},
+		"unknown platform": {
+			existing: (*testEnv).createClusters,
+			args:     []string{"--platform", "gcp"},
+			wantErr:  `unknown platform "gcp", expected aws or azure`,
+		},
+		"unknown distribution": {
+			existing: (*testEnv).createClusters,
+			args:     []string{"--distribution", "gke"},
+			wantErr:  `unknown distribution "gke", expected openshift, eks or aks`,
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+			tc.existing(env, t)
+			env.interactive = true
+			before := env.awsCalls()
+			hostedBefore := len(env.hypershift.clusters) + len(env.hypershift.azureClusters)
+
+			_, err := env.runErr(t, append([]string{"create", "--yes"}, tc.args...)...)
+
+			if err == nil || err.Error() != tc.wantErr {
+				t.Errorf("got %v, want %q", err, tc.wantErr)
+			}
+			env.checkNoAWSCall(t, before)
+			if got := len(env.hypershift.clusters) + len(env.hypershift.azureClusters); got != hostedBefore {
+				t.Errorf("expected no further hosted cluster, got %d, had %d", got, hostedBefore)
+			}
+		})
+	}
+}
+
+// TestCreateValidatesDistributionBeforePrompt expects an unknown
+// distribution to fail before the prompt that asks whether to add to the
+// current cluster or create a new one.
+func TestCreateValidatesDistributionBeforePrompt(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	env.interactive = true
+
+	_, err := env.runErr(t, "create", "--distribution", "gke")
+
+	if err == nil || err.Error() != `unknown distribution "gke", expected openshift, eks or aks` {
+		t.Errorf("got %v, want the unknown distribution error", err)
+	}
+}
+
+// TestCreateValidatesPlatformDistributionCombinationBeforePrompt expects a
+// --platform and --distribution that do not combine to fail before the prompt
+// that asks whether to add to the current cluster or create a new one.
+func TestCreateValidatesPlatformDistributionCombinationBeforePrompt(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	env.interactive = true
+
+	_, err := env.runErr(t, "create", "--platform", "azure", "--distribution", "eks")
+
+	const want = "--distribution eks is not supported on --platform azure, expected aws/openshift, aws/eks or azure/aks"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+}
+
+// TestCreateAcceptsPlatformAndDistributionOfCluster expects the flags that
+// match the record of an existing cluster, also one of earlier versions that
+// lacks both, to add to it.
+func TestCreateAcceptsPlatformAndDistributionOfCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+
+	env.run(t, "create", "--platform", "aws", "--distribution", "openshift", "--hosted-name", "second")
+
+	if got := len(env.hypershift.clusters); got != 2 {
+		t.Errorf("expected a second hosted cluster, got %d", got)
+	}
+}
+
+func TestCreateAddsToClusterOfEarlierVersionWithoutPlatformAndDistribution(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	record := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/cluster.yaml")
+	content := readFile(t, record)
+	content = strings.NewReplacer("platform: aws\n", "", "distribution: openshift\n", "").Replace(content) + "\n"
+	if strings.Contains(content, "platform:") || strings.Contains(content, "distribution:") {
+		t.Fatalf("expected a record without platform and distribution, got:\n%s", content)
+	}
+	writeFile(t, record, content, 0o600)
+
+	out := env.run(t, "create", "--platform", "aws", "--distribution", "openshift", "--hosted-name", "second")
+
+	if !strings.Contains(out, "Platform aws, distribution openshift (management cluster test-mgmt)") {
+		t.Errorf("expected the platform and distribution of earlier versions, got:\n%s", out)
 	}
 }
 
@@ -309,21 +481,179 @@ func TestCreateRejectsEmptyNames(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			env := newTestEnv(t)
-			env.run(t, "create", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+			env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "management", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
-			out, err := env.runErr(t, append([]string{"create", "--setup", "hosted", "--release", "5.2.0"}, tc.args...)...)
+			before := env.awsCalls()
+
+			_, err := env.runErr(t, append([]string{"create", "--distribution", "openshift", "--platform", "aws", "--setup", "hosted", "--release", "5.2.0"}, tc.args...)...)
 
 			if err == nil || err.Error() != tc.want {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
-			if strings.Contains(out, "AWS identity") {
-				t.Errorf("expected no account check, got:\n%s", out)
-			}
+			env.checkNoAWSCall(t, before)
 			if got := len(env.hypershift.clusters); got != 0 {
 				t.Errorf("expected no hosted cluster, got %d", got)
 			}
 		})
 	}
+}
+
+// TestCreateRejectsInvalidNames expects names of new clusters to be lowercase
+// letters, digits and hyphens that start with a letter or digit, as a
+// management cluster's name is a label of its External DNS zone and the name
+// of EKS resources, and at most 52 characters, which keeps the IAM role names
+// of an EKS cluster within 64. Names that hyperctl derives are checked like
+// flags.
+func TestCreateRejectsInvalidNames(t *testing.T) {
+	longName := strings.Repeat("a", 53)
+	tests := map[string]struct {
+		user string
+		args []string
+		want string
+	}{
+		"name with uppercase": {
+			args: []string{"--name", "Mgmt"},
+			want: `--name "Mgmt": ` + invalidCharacters("Mgmt"),
+		},
+		"name with a dot": {
+			args: []string{"--name", "demo.team"},
+			want: `--name "demo.team": ` + invalidCharacters("demo.team"),
+		},
+		"name with an underscore": {
+			args: []string{"--name", "demo_team"},
+			want: `--name "demo_team": ` + invalidCharacters("demo_team"),
+		},
+		"name with a leading hyphen": {
+			args: []string{"--name", "-demo"},
+			want: `--name "-demo": ` + invalidCharacters("-demo"),
+		},
+		"hosted name with a dot": {
+			args: []string{"--name", "mgmt", "--hosted-name", "demo.team"},
+			want: `--hosted-name "demo.team": ` + invalidCharacters("demo.team"),
+		},
+		"name of 53 characters": {
+			args: []string{"--name", longName},
+			want: `--name "` + longName + `": cluster names have at most 52 characters, "` + longName + `" has 53`,
+		},
+		"hosted name with uppercase": {
+			args: []string{"--name", "mgmt", "--hosted-name", "Workload"},
+			want: `--hosted-name "Workload": ` + invalidCharacters("Workload"),
+		},
+		"hosted name of 53 characters": {
+			args: []string{"--name", "mgmt", "--hosted-name", longName},
+			want: `--hosted-name "` + longName + `": cluster names have at most 52 characters, "` + longName + `" has 53`,
+		},
+		"default name of a user with uppercase": {
+			user: "Tester",
+			want: `--name "Tester-karpenter": ` + invalidCharacters("Tester-karpenter"),
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+			if tc.user != "" {
+				t.Setenv("USER", tc.user)
+			}
+			before := env.awsCalls()
+
+			_, err := env.runErr(t, append([]string{"create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}, tc.args...)...)
+
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+			env.checkNoAWSCall(t, before)
+		})
+	}
+}
+
+// TestCreateShortensDefaultHostedName expects the generated hosted name to
+// shorten the management cluster name to stay within 52 characters, also with
+// the suffix of a second hosted cluster.
+func TestCreateShortensDefaultHostedName(t *testing.T) {
+	env := newTestEnv(t)
+	name := strings.Repeat("a", 52)
+	createArgs := []string{"create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}
+
+	env.run(t, append(createArgs, "--name", name)...)
+	env.run(t, "create", "--cluster", name)
+
+	if len(env.hypershift.clusters) != 2 {
+		t.Fatalf("expected two hosted clusters, got %d", len(env.hypershift.clusters))
+	}
+	first, second := env.hypershift.clusters[0].params.Name, env.hypershift.clusters[1].params.Name
+	if want := strings.Repeat("a", 43) + "-workload"; first != want {
+		t.Errorf("first hosted cluster: got %s, want %s", first, want)
+	}
+	if want := strings.Repeat("a", 41) + "-workload-2"; second != want {
+		t.Errorf("second hosted cluster: got %s, want %s", second, want)
+	}
+}
+
+// TestCreateAcceptsHyphensInName expects a hyphen inside a name and at its
+// end to work.
+func TestCreateAcceptsHyphensInName(t *testing.T) {
+	for _, name := range []string{"demo-team", "demo-"} {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+
+			env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret, "--name", name)
+
+			if got := env.currentCluster(t); got != name {
+				t.Errorf("current cluster: got %q, want %q", got, name)
+			}
+		})
+	}
+}
+
+// TestCreateAcceptsNameOf52Characters expects the longest name that keeps
+// the IAM role names of an EKS cluster within 64 characters to work.
+func TestCreateAcceptsNameOf52Characters(t *testing.T) {
+	env := newTestEnv(t)
+	name := strings.Repeat("a", 52)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret, "--name", name)
+
+	if got := env.currentCluster(t); got != name {
+		t.Errorf("current cluster: got %q, want %q", got, name)
+	}
+}
+
+// TestListAndDestroyKeepNamesOfEarlierVersions expects a cluster recorded
+// with a name that create no longer accepts to stay listed and to be
+// destroyed.
+func TestListAndDestroyKeepNamesOfEarlierVersions(t *testing.T) {
+	env := newTestEnv(t)
+	dir := filepath.Join(env.home, ".local/share/hyperctl/clusters/Test_Eks")
+	mustMkdir(t, dir)
+	writeFile(t, filepath.Join(dir, "cluster.yaml"), "platform: aws\ndistribution: eks\nregion: "+testEKSRegion+"\nphase: Installed\nhypershiftOperator: false\n", 0o600)
+
+	if out := env.run(t, "list"); !strings.Contains(out, "Test_Eks") {
+		t.Errorf("expected Test_Eks in the list, got:\n%s", out)
+	}
+	env.run(t, "destroy", "--cluster", "Test_Eks", "--yes")
+	if out := env.run(t, "list"); out != "No clusters, create one with: hyperctl create\n" {
+		t.Errorf("expected the cluster to be destroyed, got:\n%s", out)
+	}
+}
+
+// TestCreateRejectsNameOfClusterRecordedWithUppercase expects a cluster
+// recorded by an earlier version with an uppercase name to block a new
+// cluster of the same name in lowercase, as both share the External DNS zone
+// and DNS records.
+func TestCreateRejectsNameOfClusterRecordedWithUppercase(t *testing.T) {
+	env := newTestEnv(t)
+	dir := filepath.Join(env.home, ".local/share/hyperctl/clusters/Mgmt")
+	mustMkdir(t, dir)
+	writeFile(t, filepath.Join(dir, "cluster.yaml"), "platform: aws\ndistribution: eks\nregion: "+testEKSRegion+"\nphase: Installed\nhypershiftOperator: false\n", 0o600)
+	before := env.awsCalls()
+
+	_, err := env.runErr(t, "create", "--distribution", "eks", "--setup", "standalone", "--region", testEKSRegion, "--name", "mgmt")
+
+	const want = "Mgmt exists, add to it with --cluster Mgmt or choose another --name"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+	env.checkNoAWSCall(t, before)
 }
 
 func TestCreateRejectsFlagsThatDifferFromExistingCluster(t *testing.T) {
@@ -398,12 +728,12 @@ func TestCreateRejectsIncompleteClusters(t *testing.T) {
 			env := newTestEnv(t)
 			env.images.installErr = tc.installErr
 			env.hypershift.createClusterErr = tc.createClusterErr
-			if _, err := env.runErr(t, "create", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret); err == nil {
+			if _, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret); err == nil {
 				t.Fatal("expected the first create to fail")
 			}
 			env.images.installErr, env.hypershift.createClusterErr = nil, nil
 
-			_, err := env.runErr(t, append([]string{"create", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}, tc.args...)...)
+			_, err := env.runErr(t, append([]string{"create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}, tc.args...)...)
 
 			if err == nil || err.Error() != tc.want {
 				t.Errorf("got %v, want %q", err, tc.want)
@@ -419,7 +749,7 @@ func TestCreateRejectsIncompleteClusters(t *testing.T) {
 // creation stopped before its record to be created again under its name.
 func TestCreateReusesNameOfClusterWithoutRecord(t *testing.T) {
 	env := newTestEnv(t)
-	args := []string{"create", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret}
+	args := []string{"create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret}
 	if _, err := env.runErr(t, append(args, "--ssh-key", filepath.Join(env.home, "missing.pub"))...); err == nil {
 		t.Fatal("expected create to fail without the SSH key")
 	}
@@ -540,9 +870,9 @@ func TestDestroyHostedClusterKeepsOtherHostedClusters(t *testing.T) {
 		t.Errorf("destroyed hosted cluster: got %s, want second", got)
 	}
 	want := "" +
-		"  NAME                   PLATFORM  SETUP       PHASE\n" +
-		"* test-mgmt              aws       management  Installed\n" +
-		"  └─ test-mgmt-workload                        Installed\n"
+		"  NAME                   PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
+		"* test-mgmt              aws       openshift     management  Installed\n" +
+		"  └─ test-mgmt-workload                                      Installed\n"
 	if out := env.run(t, "list"); out != want {
 		t.Errorf("list:\ngot:\n%s\nwant:\n%s", out, want)
 	}
@@ -554,10 +884,10 @@ func TestCreateKeepsStateChangesOfConcurrentRuns(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.beforeClusterDNS = func() {
 		env.aws.beforeClusterDNS = nil
-		env.run(t, "create", "--platform", "azure", "--setup", "standalone", "--region", "germanywestcentral", "--name", "test-aks")
+		env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", "germanywestcentral", "--name", "test-aks")
 	}
 
-	env.run(t, "create", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-aws", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-aws", "--pull-secret", env.pullSecret)
 
 	var st struct {
 		Current     string            `json:"current"`
@@ -576,4 +906,10 @@ func TestCreateKeepsStateChangesOfConcurrentRuns(t *testing.T) {
 func (e *testEnv) createSecondHostedCluster(t *testing.T) {
 	t.Helper()
 	e.run(t, "create", "--cluster", "test-mgmt", "--hosted-name", "second", "--release", "5.2.0")
+}
+
+// invalidCharacters is the error for a name with characters that cluster
+// names do not allow.
+func invalidCharacters(name string) string {
+	return fmt.Sprintf("cluster names are lowercase letters, digits and hyphens, starting with a letter or digit, %q is not", name)
 }

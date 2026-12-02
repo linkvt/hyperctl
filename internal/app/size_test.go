@@ -39,7 +39,7 @@ func TestCreateManagementClusterSize(t *testing.T) {
 				writeFile(t, configPath, tc.config, 0o600)
 			}
 
-			env.run(t, append([]string{"create",
+			env.run(t, append([]string{"create", "--distribution", "openshift", "--platform", "aws",
 				"--release", "5.1.0-ec.0",
 				"--region", "eu-central-1",
 				"--name", "test-mgmt",

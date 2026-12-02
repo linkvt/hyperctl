@@ -42,11 +42,12 @@ func ensureAKSCluster(ctx context.Context, p progress, account AzureAccount, clu
 	}
 
 	if err := clusters.begin(c, clusterRecord{
-		Platform:   platformAzure,
-		Release:    opts.Release,
-		Region:     opts.Region,
-		BaseDomain: opts.BaseDomain,
-		PullSecret: opts.PullSecret,
+		Platform:     platformAzure,
+		Distribution: distributionAKS,
+		Release:      opts.Release,
+		Region:       opts.Region,
+		BaseDomain:   opts.BaseDomain,
+		PullSecret:   opts.PullSecret,
 	}); err != nil {
 		return err
 	}

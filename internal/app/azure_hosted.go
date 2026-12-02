@@ -121,6 +121,7 @@ func ensureAzureHostedCluster(ctx context.Context, p progress, account AzureAcco
 		SigningKeyFile:       shared.SigningKeyFile,
 		InfraFile:            infraFile,
 		ExternalDNSDomain:    shared.DNSZone,
+		Annotations:          []string{podSecurityOverride},
 	}); err != nil {
 		return err
 	}

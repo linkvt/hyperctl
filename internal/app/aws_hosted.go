@@ -10,8 +10,10 @@ import (
 )
 
 // ensureHostedCluster creates the hosted cluster with AutoNode and writes its
-// kubeconfig, unless it is already created.
-func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, clusters clusterStore, opts createOptions) error {
+// kubeconfig, unless it is already created. A hosted cluster on managed
+// Kubernetes has the External DNS zone externalDNSDomain, which OpenShift
+// management clusters do not use.
+func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, clusters clusterStore, opts createOptions, externalDNSDomain string) error {
 	c := hostedCluster(opts.Name, opts.HostedName)
 	installed, err := clusters.check(c)
 	if err != nil {
@@ -37,7 +39,7 @@ func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, cluster
 	}
 	p.info("Creating with AutoNode and waiting until it is available")
 	start := time.Now()
-	if err := hs.CreateCluster(ctx, hypershift.CreateClusterParams{
+	params := hypershift.CreateClusterParams{
 		Name:         opts.HostedName,
 		InfraID:      infraID,
 		Region:       opts.Region,
@@ -45,7 +47,12 @@ func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, cluster
 		PullSecret:   opts.PullSecret,
 		ReleaseImage: ocp.ParseRelease(opts.Release).PullSpec,
 		SSHKey:       opts.SSHKey,
-	}); err != nil {
+	}
+	if externalDNSDomain != "" {
+		params.ExternalDNSDomain = externalDNSDomain
+		params.Annotations = []string{podSecurityOverride}
+	}
+	if err := hs.CreateCluster(ctx, params); err != nil {
 		return err
 	}
 	p.done("Created hosted cluster %s (%s)", opts.HostedName, since(start))

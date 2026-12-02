@@ -50,7 +50,7 @@ type ClusterAPI interface {
 	Annotate(ctx context.Context, kubeconfig, kind, namespace, name, key, value string) error
 	RemoveAnnotation(ctx context.Context, kubeconfig, kind, namespace, name, key string) error
 	DeletePods(ctx context.Context, kubeconfig, namespace, selector string) error
-	ApplyServerSide(ctx context.Context, kubeconfig, url string) error
+	ApplyServerSide(ctx context.Context, kubeconfig, source string) error
 }
 
 // Deps are the external dependencies of the hyperctl CLI.
