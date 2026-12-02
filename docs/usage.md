@@ -71,7 +71,7 @@ A standalone AKS or EKS cluster has no recorded base domain and pull secret yet.
 |---|---|---|
 | OpenShift | 45 minutes | 1 hour |
 | EKS | 10 minutes | 30 minutes |
-| AKS | TODO | TODO |
+| AKS | 10 minutes | 30 minutes |
 
 ### Examples
 
