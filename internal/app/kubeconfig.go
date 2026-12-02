@@ -19,33 +19,11 @@ func kubeconfigCommand(deps Deps) *cli.Command {
 			if err := noArguments(cmd); err != nil {
 				return err
 			}
-			sel, err := selectCluster(cmd)
+			kubeconfigs, err := selectedKubeconfigs(ctx, cmd, deps)
 			if err != nil {
 				return err
 			}
-			c, required := sel.cluster.clusterRef, true
-			if !c.isHosted() {
-				switch hosted := sel.hostedClusters(); len(hosted) {
-				case 0:
-				case 1:
-					c, required = hosted[0].clusterRef, false
-				default:
-					p := progress{w: cmd.Root().ErrWriter}
-					p.info("Hosted clusters of %s, select one with --cluster: %s", c.mgmt, strings.Join(hosted.names(), ", "))
-				}
-			}
-			kubeconfigs, err := selectKubeconfigs(ctx, deps.Cluster, sel.store, c, required)
-			if err != nil {
-				return err
-			}
-			var paths []string
-			for _, k := range kubeconfigs {
-				if err := nameKubeconfig(k.path, k.cluster); err != nil {
-					return err
-				}
-				paths = append(paths, k.path)
-			}
-			_, err = fmt.Fprintln(cmd.Root().Writer, strings.Join(paths, string(os.PathListSeparator)))
+			_, err = fmt.Fprintln(cmd.Root().Writer, kubeconfigEnv(kubeconfigs))
 			return err
 		},
 	}
@@ -55,6 +33,46 @@ func kubeconfigCommand(deps Deps) *cli.Command {
 type kubeconfigFile struct {
 	cluster string
 	path    string
+}
+
+// selectedKubeconfigs returns the kubeconfigs of the selected cluster, hosted
+// cluster first, each named after its cluster.
+func selectedKubeconfigs(ctx context.Context, cmd *cli.Command, deps Deps) ([]kubeconfigFile, error) {
+	sel, err := selectCluster(cmd)
+	if err != nil {
+		return nil, err
+	}
+	c, required := sel.cluster.clusterRef, true
+	if !c.isHosted() {
+		switch hosted := sel.hostedClusters(); len(hosted) {
+		case 0:
+		case 1:
+			c, required = hosted[0].clusterRef, false
+		default:
+			p := progress{w: cmd.Root().ErrWriter}
+			p.info("Hosted clusters of %s, select one with --cluster: %s", c.mgmt, strings.Join(hosted.names(), ", "))
+		}
+	}
+	kubeconfigs, err := selectKubeconfigs(ctx, deps.Cluster, sel.store, c, required)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range kubeconfigs {
+		if err := nameKubeconfig(k.path, k.cluster); err != nil {
+			return nil, err
+		}
+	}
+	return kubeconfigs, nil
+}
+
+// kubeconfigEnv is the value of KUBECONFIG for the kubeconfigs, which makes the
+// first one the current context.
+func kubeconfigEnv(kubeconfigs []kubeconfigFile) string {
+	paths := make([]string, len(kubeconfigs))
+	for i, k := range kubeconfigs {
+		paths[i] = k.path
+	}
+	return strings.Join(paths, string(os.PathListSeparator))
 }
 
 // selectKubeconfigs returns the kubeconfig of a management or standalone

@@ -27,7 +27,7 @@ Interactive CLI that creates clusters for Karpenter development:
 go install github.com/linkvt/hyperctl@latest
 ```
 
-From a checkout: `go install .`. Both install into `$(go env GOPATH)/bin`, which needs to be in `PATH`.
+From a checkout: `make install`. Both install into `$(go env GOPATH)/bin`, which needs to be in `PATH`.
 
 ## Quick start
 
@@ -72,7 +72,9 @@ hyperctl image karpenter-provider --reset # back to the release image
 | `hyperctl list` | List the clusters, `*` marks the current one |
 | `hyperctl use <name>` | Make a cluster the current one |
 | `hyperctl status` | Show the current cluster and its management or hosted clusters |
-| `export KUBECONFIG=$(hyperctl kubeconfig)` | Use the kubeconfigs of the current cluster |
+| `hyperctl shell` | Open a shell that uses the kubeconfigs of the current cluster |
+| `hyperctl exec -- <command>` | Run a command that uses the kubeconfigs of the current cluster |
+| `export KUBECONFIG=$(hyperctl kubeconfig)` | Print the kubeconfig paths of the current cluster, for `KUBECONFIG` |
 | `hyperctl image karpenter-operator <image>` | Override the karpenter-operator image of the hosted cluster |
 | `hyperctl image karpenter-provider <image>` | Override the Karpenter image of the hosted cluster |
 | `hyperctl destroy` | Destroy the current cluster |
@@ -80,7 +82,7 @@ hyperctl image karpenter-provider --reset # back to the release image
 | `hyperctl releases [stream]` | List OpenShift releases |
 | `hyperctl cache clean` | Remove cached installer binaries |
 
-`status`, `kubeconfig`, `image` and `destroy` act on another cluster with `--cluster <name>`. Flags and defaults: `hyperctl <command> --help`.
+`status`, `kubeconfig`, `shell`, `exec`, `image` and `destroy` act on another cluster with `--cluster <name>`. Flags and defaults: `hyperctl <command> --help`.
 
 ## Documentation
 

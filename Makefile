@@ -1,4 +1,8 @@
-.PHONY: test lint lint-fix fmt verify verify-ci
+.PHONY: install test lint lint-fix fmt verify verify-ci
+.DEFAULT_GOAL := verify
+
+install:
+	go install .
 
 test:
 	go test ./...

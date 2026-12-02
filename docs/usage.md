@@ -128,7 +128,22 @@ hyperctl status              # state of the current cluster and its relatives
 
 </details>
 
-### Kubeconfig
+### Using the cluster
+
+Run a command or a shell with the kubeconfigs of the current cluster:
+
+```sh
+hyperctl exec -- oc get nodes                        # one command
+hyperctl exec --cluster <name> -- kubectl get pods -A
+hyperctl shell                                       # until you exit it
+```
+
+Flags of hyperctl go before the command; everything after it is passed unchanged, so `--` is optional.
+The command runs with the kubeconfigs that `kubeconfig` prints, the hosted cluster first, and a management cluster with exactly one hosted cluster counts as that hosted cluster.
+The exit code of the command is the exit code of `hyperctl exec`, or 128 plus the signal number when a signal killed it.
+`shell` needs a terminal and runs `$SHELL`.
+
+To set `KUBECONFIG` yourself instead, print the paths:
 
 ```sh
 export KUBECONFIG=$(hyperctl kubeconfig)
