@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 
@@ -38,11 +39,16 @@ func nameKubeconfig(path, name string) error {
 	}
 	kubeconfig["current-context"] = name
 
-	b, err = yaml.Marshal(kubeconfig)
+	named, err := yaml.Marshal(kubeconfig)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o600)
+	// Renaming is idempotent, so a kubeconfig that is already named is left
+	// alone instead of rewritten under a concurrent reader.
+	if bytes.Equal(named, b) {
+		return nil
+	}
+	return writeFile(path, named)
 }
 
 // singleEntry returns the only entry of a kubeconfig list.

@@ -278,3 +278,16 @@ func readKubeconfig(t *testing.T, path string) kubeconfigFile {
 	}
 	return k
 }
+
+func TestKubeconfigLeavesNamedFilesAlone(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	for path := range strings.SplitSeq(strings.TrimSpace(env.run(t, "kubeconfig")), string(os.PathListSeparator)) {
+		if err := os.Chmod(path, 0o444); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Succeeds only while naming leaves the renamed kubeconfigs untouched.
+	env.run(t, "kubeconfig")
+}
