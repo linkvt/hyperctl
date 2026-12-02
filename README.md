@@ -72,9 +72,9 @@ hyperctl image karpenter-provider --reset # back to the release image
 | `hyperctl list` | List the clusters, `*` marks the current one |
 | `hyperctl use <name>` | Make a cluster the current one |
 | `hyperctl status` | Show the current cluster and its management or hosted clusters |
-| `export KUBECONFIG=$(hyperctl kubeconfig)` | Use the kubeconfigs of the current cluster |
 | `hyperctl shell` | Open a shell that uses the kubeconfigs of the current cluster |
 | `hyperctl exec -- <command>` | Run a command that uses the kubeconfigs of the current cluster |
+| `export KUBECONFIG=$(hyperctl kubeconfig)` | Print the kubeconfig paths of the current cluster, for `KUBECONFIG` |
 | `hyperctl image karpenter-operator <image>` | Override the karpenter-operator image of the hosted cluster |
 | `hyperctl image karpenter-provider <image>` | Override the Karpenter image of the hosted cluster |
 | `hyperctl destroy` | Destroy the current cluster |

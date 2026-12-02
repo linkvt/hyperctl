@@ -128,7 +128,22 @@ hyperctl status              # state of the current cluster and its relatives
 
 </details>
 
-### Kubeconfig
+### Using the cluster
+
+Run a command or a shell with the kubeconfigs of the current cluster:
+
+```sh
+hyperctl exec -- oc get nodes                        # one command
+hyperctl exec --cluster <name> -- kubectl get pods -A
+hyperctl shell                                       # until you exit it
+```
+
+Flags of hyperctl go before the command; everything after it is passed unchanged, so `--` is optional.
+The command runs with the kubeconfigs that `kubeconfig` prints, the hosted cluster first, and a management cluster with exactly one hosted cluster counts as that hosted cluster.
+The exit code of the command is the exit code of `hyperctl exec`, or 128 plus the signal number when a signal killed it.
+`shell` needs a terminal and runs `$SHELL`.
+
+To set `KUBECONFIG` yourself instead, print the paths:
 
 ```sh
 export KUBECONFIG=$(hyperctl kubeconfig)
@@ -146,16 +161,6 @@ oc --context "$USER-karpenter" get hostedclusters -A  # the management cluster
 | Standalone cluster | The cluster |
 
 Each context is named after its cluster. The hosted kubeconfig is available while the hosted cluster is still installing; before that, only the management cluster is printed, or `kubeconfig --cluster <hosted>` fails.
-
-To use those kubeconfigs without exporting them, run a command or a shell with them:
-
-```sh
-hyperctl exec -- oc get nodes                        # one command
-hyperctl exec --cluster <name> -- kubectl get pods -A
-hyperctl shell                                       # until you exit it
-```
-
-`--` separates the command from the flags of hyperctl and is required once the command's own arguments start with `-`. The command runs with the same kubeconfigs in `KUBECONFIG` that `kubeconfig` prints, so the hosted cluster is the current context. Its exit code is the exit code of `hyperctl exec`; a command killed by a signal exits with 128 plus the signal number. `shell` needs a terminal, runs `$SHELL`, and reports the clusters it put in `KUBECONFIG`.
 
 ### Image overrides
 
