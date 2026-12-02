@@ -27,7 +27,7 @@ Interactive CLI that creates clusters for Karpenter development:
 go install github.com/linkvt/hyperctl@latest
 ```
 
-From a checkout: `go install .`. Both install into `$(go env GOPATH)/bin`, which needs to be in `PATH`.
+From a checkout: `make install`. Both install into `$(go env GOPATH)/bin`, which needs to be in `PATH`.
 
 ## Quick start
 
