@@ -264,6 +264,7 @@ func confirmCreateOptions(ctx context.Context, target createTarget, run platform
 	}
 	lines := []string{
 		"Platform:       " + target.platform,
+		"Distribution:   " + target.distribution,
 		"Setup:          " + labels[opts.Setup],
 	}
 	if opts.Release != "" {

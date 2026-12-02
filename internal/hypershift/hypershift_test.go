@@ -79,6 +79,32 @@ func TestCLICommands(t *testing.T) {
 				"--wait-until-available",
 			}}},
 		},
+		"install with pull secret and External DNS": {
+			run: func(ctx context.Context, c CLI) error {
+				return c.Install(ctx, InstallParams{
+					OIDCBucket:                  "my-oidc",
+					OIDCBucketRegion:            "us-east-2",
+					AWSCredentialsFile:          "/home/.aws/credentials",
+					StandaloneKarpenterOperator: true,
+					PullSecret:                  "/pull-secret.json",
+					ExternalDNSDomainFilter:     "mgmt.example.com",
+					ExternalDNSTXTOwnerID:       "mgmt",
+				})
+			},
+			want: []processtest.Call{{Path: testPath, Env: testEnv, Args: []string{"install",
+				"--oidc-storage-provider-s3-bucket-name", "my-oidc",
+				"--oidc-storage-provider-s3-credentials", "/home/.aws/credentials",
+				"--oidc-storage-provider-s3-region", "us-east-2",
+				"--tech-preview-no-upgrade",
+				"--enable-standalone-karpenter-operator",
+				"--pull-secret", "/pull-secret.json",
+				"--external-dns-provider", "aws",
+				"--external-dns-credentials", "/home/.aws/credentials",
+				"--external-dns-domain-filter", "mgmt.example.com",
+				"--external-dns-txt-owner-id", "mgmt",
+				"--wait-until-available",
+			}}},
+		},
 		"install with the embedded karpenter-operator": {
 			run: func(ctx context.Context, c CLI) error {
 				return c.Install(ctx, InstallParams{
@@ -143,6 +169,35 @@ func TestCLICommands(t *testing.T) {
 				"--wait",
 				"--timeout", "45m0s",
 				"--ssh-key", "/id_ed25519.pub",
+			}}},
+		},
+		"create cluster with External DNS domain and annotations": {
+			run: func(ctx context.Context, c CLI) error {
+				return c.CreateCluster(ctx, CreateClusterParams{
+					Name:              "workload",
+					InfraID:           "workload-abcde",
+					Region:            "eu-central-1",
+					BaseDomain:        "example.com",
+					PullSecret:        "/pull-secret.json",
+					ReleaseImage:      "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
+					ExternalDNSDomain: "mgmt.example.com",
+					Annotations:       []string{"example.com/first=1", "example.com/second=2"},
+				})
+			},
+			want: []processtest.Call{{Path: testPath, Env: testEnv, Args: []string{"create", "cluster", "aws",
+				"--name", "workload",
+				"--infra-id", "workload-abcde",
+				"--region", "eu-central-1",
+				"--base-domain", "example.com",
+				"--pull-secret", "/pull-secret.json",
+				"--release-image", "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
+				"--node-pool-replicas", "1",
+				"--auto-node",
+				"--wait",
+				"--timeout", "45m0s",
+				"--external-dns-domain", "mgmt.example.com",
+				"--annotations", "example.com/first=1",
+				"--annotations", "example.com/second=2",
 			}}},
 		},
 		"destroy cluster": {

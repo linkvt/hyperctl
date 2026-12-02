@@ -56,7 +56,8 @@ func runStatus(ctx context.Context, cmd *cli.Command, cluster ClusterAPI, w io.W
 		})
 	}
 	printPhase(w, mgmt.record, "hyperctl destroy --cluster "+mgmt.mgmt)
-	field(w, "Platform", mgmt.record.Platform)
+	field(w, "Platform", mgmt.record.platform())
+	field(w, "Distribution", mgmt.record.distribution())
 	if mgmt.record.Release != "" {
 		field(w, "Release", mgmt.record.Release)
 	}
@@ -71,13 +72,23 @@ func runStatus(ctx context.Context, cmd *cli.Command, cluster ClusterAPI, w io.W
 		field(w, "API", "reachable")
 		field(w, "Kubeconfig", kubeconfig)
 	default:
-		field(w, "API", fmt.Sprintf("unreachable, the instances may have been pruned, recreate the cluster with: hyperctl destroy --cluster %s && hyperctl create --name %s", mgmt.mgmt, mgmt.mgmt))
+		field(w, "API", fmt.Sprintf("unreachable, the instances may have been pruned, recreate the cluster with: hyperctl destroy --cluster %s && hyperctl create --name %s %s", mgmt.mgmt, mgmt.mgmt, mgmt.record.createFlags()))
 	}
 
 	for _, h := range hosted {
 		printHostedStatus(ctx, w, p, cluster, sel.store, kubeconfig, ready, h)
 	}
 	return nil
+}
+
+// createFlags are the flags that create a cluster like the one of the record
+// without a prompt.
+func (r clusterRecord) createFlags() string {
+	flags := "--distribution " + r.distribution()
+	if r.distribution() == distributionOpenShift {
+		flags += " --platform " + r.platform()
+	}
+	return flags
 }
 
 // printHostedStatus shows a hosted cluster, with the live checks if its
@@ -153,5 +164,5 @@ func printPhase(w io.Writer, r clusterRecord, destroyCommand string) {
 }
 
 func field(w io.Writer, name, value string) {
-	_, _ = fmt.Fprintf(w, "  %-12s%s\n", name+":", value)
+	_, _ = fmt.Fprintf(w, "  %-14s%s\n", name+":", value)
 }

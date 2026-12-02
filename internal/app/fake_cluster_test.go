@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"path"
 )
 
 // fakeCluster is the in-memory API of the management cluster. The fake
@@ -11,12 +12,15 @@ type fakeCluster struct {
 	apiDown bool
 	// hostedKubeconfigErr fails looking up the kubeconfig of hosted clusters.
 	hostedKubeconfigErr error
+	// applyServerSideErrs fails ApplyServerSide of the source with the file
+	// name of the key.
+	applyServerSideErrs map[string]error
 
 	hostedClusters map[string]*fakeHostedCluster
 	annotations    map[fakeObject]map[string]string
 
 	hostedKubeconfigLookups int
-	appliedURLs             []string
+	applied                 []fakeApply
 	deletedPods             []fakePods
 }
 
@@ -33,6 +37,12 @@ type fakeObject struct {
 	kind      string
 	namespace string
 	name      string
+}
+
+// fakeApply is a URL or path applied with the kubeconfig of a cluster.
+type fakeApply struct {
+	kubeconfig string
+	source     string
 }
 
 // fakePods are the pods matching a label selector in a namespace.
@@ -95,9 +105,9 @@ func (f *fakeCluster) DeletePods(_ context.Context, _, namespace, selector strin
 	return nil
 }
 
-func (f *fakeCluster) ApplyServerSide(_ context.Context, _, url string) error {
-	f.appliedURLs = append(f.appliedURLs, url)
-	return nil
+func (f *fakeCluster) ApplyServerSide(_ context.Context, kubeconfig, source string) error {
+	f.applied = append(f.applied, fakeApply{kubeconfig: kubeconfig, source: source})
+	return f.applyServerSideErrs[path.Base(source)]
 }
 
 // availableHostedCluster is a created hosted cluster with its kubeconfig.

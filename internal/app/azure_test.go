@@ -132,7 +132,7 @@ func TestCreateAzureInstallsHyperShiftOperatorWithExternalDNS(t *testing.T) {
 
 	env.createAzureClusters(t)
 
-	if got := env.cluster.appliedURLs; len(got) != 4 {
+	if got := env.cluster.applied; len(got) != 4 {
 		t.Errorf("expected 4 CRD applies, got %v", got)
 	}
 	call := single(t, env.hypershift.azureInstalls)
@@ -258,7 +258,7 @@ func TestCreateAzureSetupStandaloneSkipsHosting(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.path = ""
 
-	env.run(t, "create", "--platform", "azure", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 
 	if got := len(env.azure.aksClusters); got != 1 {
 		t.Fatalf("expected the AKS cluster to be created, got %d", got)
@@ -282,7 +282,7 @@ func TestCreateAzureAddsOperatorToCluster(t *testing.T) {
 	stateDir := filepath.Join(env.home, ".local/state/hyperctl")
 	mustMkdir(t, stateDir)
 	writeFile(t, filepath.Join(stateDir, "state.yaml"), "lastRelease: 5.1.0-ec.0\n", 0o600)
-	env.run(t, "create", "--platform", "azure", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 	record := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-aks/cluster.yaml"))
 	if !strings.Contains(record, `release: ""`) || strings.Contains(record, "pullSecret:") {
 		t.Errorf("expected the cluster without operator to record no release or pull secret, got:\n%s", record)
@@ -328,7 +328,7 @@ func TestCreateAzureRecordsDistributionOfManagementCluster(t *testing.T) {
 // secret of the operator, so that the next run installs it with the same.
 func TestCreateAzureKeepsValuesOfAddedOperator(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create", "--platform", "azure", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 	env.run(t, "create", "--setup", "management", "--pull-secret", env.pullSecret, "--base-domain", "other.example.com")
 
 	env.run(t, "create", "--setup", "management")
@@ -353,7 +353,7 @@ func TestCreateAzureRemembersLocation(t *testing.T) {
 	}
 	env.run(t, "destroy", "--yes")
 
-	env.run(t, "create", "--platform", "azure", "--setup", "management", "--release", "5.1.0-ec.0", "--name", "second", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "management", "--release", "5.1.0-ec.0", "--name", "second", "--pull-secret", env.pullSecret)
 
 	if got := env.azure.aksClusters[len(env.azure.aksClusters)-1].Location; got != testAzureLocation {
 		t.Errorf("location of the second cluster: got %q, want %q", got, testAzureLocation)
@@ -364,7 +364,7 @@ func TestCreateAzureRemembersLocation(t *testing.T) {
 // the built-in default.
 func TestCreateAzureDefaultsLocation(t *testing.T) {
 	env := newTestEnv(t)
-	env.run(t, "create", "--platform", "azure", "--release", "5.1.0-ec.0", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--release", "5.1.0-ec.0", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
 	if got, want := env.azure.aksClusters[0].Location, "westus3"; got != want {
 		t.Errorf("location of the cluster: got %q, want %q", got, want)
@@ -378,10 +378,10 @@ func TestCreateAzureConfiguredLocationWins(t *testing.T) {
 	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
 	mustMkdir(t, filepath.Dir(configPath))
 	writeFile(t, configPath, "azure:\n  location: westus3\n", 0o600)
-	env.run(t, "create", "--platform", "azure", "--setup", "management", "--release", "5.1.0-ec.0", "--region", testAzureLocation, "--name", "first", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "management", "--release", "5.1.0-ec.0", "--region", testAzureLocation, "--name", "first", "--pull-secret", env.pullSecret)
 	env.run(t, "destroy", "--yes")
 
-	env.run(t, "create", "--platform", "azure", "--setup", "management", "--release", "5.1.0-ec.0", "--name", "second", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "management", "--release", "5.1.0-ec.0", "--name", "second", "--pull-secret", env.pullSecret)
 
 	if got, want := env.azure.aksClusters[1].Location, "westus3"; got != want {
 		t.Errorf("location of the second cluster: got %q, want %q", got, want)
@@ -401,9 +401,8 @@ func TestCreateDoesNotRememberPlatform(t *testing.T) {
 
 	_, err := env.runErr(t, "create", "--release", "5.1.0-ec.0", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
-	// Azure fills in its default location, so only the AWS path demands a region.
-	if err == nil || !strings.Contains(err.Error(), "--region") {
-		t.Errorf("expected the AWS path to demand a region, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "--distribution is required") {
+		t.Errorf("expected create to need the distribution, got %v", err)
 	}
 	if len(env.azure.aksClusters) != 1 {
 		t.Errorf("expected no second AKS cluster, got %v", env.azure.aksClusters)
@@ -421,7 +420,7 @@ func TestCreateAzureUsesSharedResourcesFromConfig(t *testing.T) {
   dnsZone: vlink-mgmt.azure.autoscaling-dev.devcluster.openshift.com
 `, 0o600)
 
-	env.run(t, "create", "--platform", "azure", "--release", "5.1.0-ec.0", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--release", "5.1.0-ec.0", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 
 	if _, found := env.azure.resourceGroups["vlink-autonode-persistent"]; !found {
 		t.Errorf("expected the configured resource group, got %v", env.azure.resourceGroups)
@@ -440,7 +439,7 @@ func TestCreateAzureRequiresStandaloneKarpenterOperator(t *testing.T) {
 	env := newTestEnv(t)
 	env.azure.subscriptionErr = errors.New("not logged in")
 
-	_, err := env.runErr(t, "create", "--platform", "azure", "--standalone-karpenter-operator=false",
+	_, err := env.runErr(t, "create", "--platform", "azure", "--distribution", "aks", "--standalone-karpenter-operator=false",
 		"--release", "5.1.0-ec.0", "--region", testAzureLocation, "--pull-secret", env.pullSecret)
 
 	if err == nil || !strings.Contains(err.Error(), "standalone karpenter-operator") {
@@ -454,7 +453,7 @@ func TestCreateAzureRejectsOIDCBucket(t *testing.T) {
 	env := newTestEnv(t)
 	env.azure.subscriptionErr = errors.New("not logged in")
 
-	_, err := env.runErr(t, "create", "--platform", "azure", "--oidc-bucket", "my-oidc",
+	_, err := env.runErr(t, "create", "--platform", "azure", "--distribution", "aks", "--oidc-bucket", "my-oidc",
 		"--release", "5.1.0-ec.0", "--region", testAzureLocation, "--pull-secret", env.pullSecret)
 
 	if err == nil || !strings.Contains(err.Error(), "--oidc-bucket does not apply to azure") {
@@ -465,7 +464,7 @@ func TestCreateAzureRejectsOIDCBucket(t *testing.T) {
 func TestCreateAzureRequiresAvailableVMSize(t *testing.T) {
 	env := newTestEnv(t)
 
-	_, err := env.runErr(t, "create", "--platform", "azure", "--release", "5.1.0-ec.0",
+	_, err := env.runErr(t, "create", "--platform", "azure", "--distribution", "aks", "--release", "5.1.0-ec.0",
 		"--region", "westus2", "--pull-secret", env.pullSecret)
 
 	if err == nil || !strings.Contains(err.Error(), "not offered in location westus2") {
@@ -769,7 +768,7 @@ func (e *testEnv) createAzureClusters(t *testing.T) {
 // azureCreateArgs create the clusters of createAzureClusters.
 func (e *testEnv) azureCreateArgs() []string {
 	return []string{"create",
-		"--platform", "azure",
+		"--platform", "azure", "--distribution", "aks",
 		"--release", "5.1.0-ec.0",
 		"--region", testAzureLocation,
 		"--name", "test-mgmt",

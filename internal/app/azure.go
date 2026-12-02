@@ -98,7 +98,7 @@ type azureCreate struct {
 	shared       azureShared
 }
 
-func (a azurePlatform) newCreate(cmd *cli.Command, st state, cfg config, setup setup) (platformCreate, error) {
+func (a azurePlatform) newCreate(cmd *cli.Command, st state, cfg config, setup setup, _ string) (platformCreate, error) {
 	if cmd.IsSet("oidc-bucket") {
 		return nil, errors.New("--oidc-bucket does not apply to azure, it uses the OIDC issuer of the shared Azure resources")
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"charm.land/huh/v2"
+	"github.com/urfave/cli/v3"
 
 	"github.com/linkvt/hyperctl/internal/ocp"
 	"github.com/linkvt/hyperctl/internal/xdg"
@@ -43,6 +45,64 @@ var sizePresets = []sizePreset{
 
 // customSize marks the custom instance type option of the size prompt.
 const customSize = -1
+
+// awsOpenShiftCreate is a create run of an OpenShift cluster on AWS.
+type awsOpenShiftCreate struct {
+	awsBase
+	size openshiftSize
+}
+
+func newAWSOpenShiftCreate(cmd *cli.Command, base awsBase) (*awsOpenShiftCreate, error) {
+	run := &awsOpenShiftCreate{
+		awsBase: base,
+		size:    openshiftSize{InstanceType: cmp.Or(base.cfg.MgmtInstanceType, defaultSize.InstanceType), Workers: defaultSize.Workers},
+	}
+	if base.cfg.MgmtWorkers != nil {
+		run.size.Workers = *base.cfg.MgmtWorkers
+	}
+	run.size.InstanceType = flagOr(cmd, "instance-type", run.size.InstanceType)
+	if cmd.IsSet("workers") {
+		run.size.Workers = cmd.Int("workers")
+	}
+	return run, nil
+}
+
+// needsRelease is always true, the release and pull secret install
+// OpenShift, the base domain holds its DNS records.
+func (r *awsOpenShiftCreate) needsRelease() bool {
+	return true
+}
+
+func (r *awsOpenShiftCreate) promptSize(ctx context.Context, cmd *cli.Command) error {
+	if cmd.IsSet("instance-type") || cmd.IsSet("workers") {
+		return nil
+	}
+	return promptOpenShiftSize(ctx, r.setup.clusterTitle()+" size", &r.size)
+}
+
+func (r *awsOpenShiftCreate) missing() []string {
+	var missing []string
+	if r.size.InstanceType == "" {
+		missing = append(missing, "--instance-type")
+	}
+	return append(missing, r.missingOIDCBucket()...)
+}
+
+func (r *awsOpenShiftCreate) describeSize() string {
+	return r.size.describe()
+}
+
+func (r *awsOpenShiftCreate) createMgmt(ctx context.Context, p progress, opts createOptions) error {
+	return ensureMgmtCluster(ctx, p, r.deps, r.dirs, r.clusters, opts, r.size)
+}
+
+func (r *awsOpenShiftCreate) installOperator(ctx context.Context, p progress, hs Hypershift, opts createOptions) error {
+	return r.installOperatorWith(ctx, p, hs, r.operatorParams(opts))
+}
+
+func (r *awsOpenShiftCreate) createHosted(ctx context.Context, p progress, hs Hypershift, opts createOptions) error {
+	return ensureHostedCluster(ctx, p, hs, r.clusters, opts, "")
+}
 
 // ensureMgmtCluster installs the management cluster unless it is installed.
 func ensureMgmtCluster(ctx context.Context, p progress, deps Deps, dirs xdg.Dirs, clusters clusterStore, opts createOptions, size openshiftSize) error {

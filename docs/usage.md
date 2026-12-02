@@ -8,7 +8,7 @@ How to create, use and destroy clusters. Flags and their defaults: `hyperctl <co
 hyperctl create
 ```
 
-In a terminal, `create` asks for every value you didn't pass as a flag, prefilled with the defaults, and shows a summary to confirm. With `--yes`, or without a terminal, it asks nothing: it uses the defaults and fails if a required value is missing.
+In a terminal, `create` asks for every value you didn't pass as a flag, prefilled with the defaults, and shows a summary to confirm. With `--yes`, or without a terminal, it asks nothing: it uses the defaults and fails if a required value is missing. A new cluster has no default platform and distribution, see below.
 
 ### New cluster or add to one
 
@@ -19,6 +19,18 @@ In a terminal, `create` asks for every value you didn't pass as a flag, prefille
 | neither | Adds to the current cluster. In a terminal it first asks whether to add to it or create a new one. Without an installed current cluster, it creates a new one. |
 
 `--name` and `--cluster` together are rejected.
+
+### Platform and distribution
+
+A new cluster runs one distribution on one platform:
+
+| `--distribution` | Platform | `--platform` |
+|---|---|---|
+| `openshift` | AWS | `aws`, needed without a prompt |
+| `eks` | AWS | implied |
+| `aks` | Azure | implied |
+
+In a terminal, `create` asks for what the flags leave open in one choice, e.g. "AWS: EKS", and offers only the combinations that match the flags you passed. With `--yes`, or without a terminal, `--distribution` is required, and `--platform` alone is rejected. A `--platform` that contradicts the distribution is rejected, and so is OpenShift on Azure, which hyperctl does not support.
 
 ### Setup
 
@@ -36,11 +48,13 @@ A version of an official release (`5.1.0-ec.0`) or a release image pull spec, e.
 
 Before creating anything, `create` checks that your pull secret can pull the release image. CI release images (`registry.ci.openshift.org`) need a login to the CI registry; `create` prints the commands to add it to your pull secret.
 
-The release applies only to the clusters the run creates. A new hosted cluster takes the release of its management cluster unless you pass `--release`. An AKS cluster without HyperShift needs no release.
+The release applies only to the clusters the run creates. A new hosted cluster takes the release of its management cluster unless you pass `--release`. An AKS or EKS cluster without HyperShift needs no release, pull secret or base domain, and rejects these flags.
 
 ### Adding to an existing cluster
 
-The existing cluster decides the platform and the values it recorded: region, base domain and pull secret. `create` doesn't ask for recorded values, and flags with other values are rejected. `--instance-type` and `--workers` only apply to new clusters.
+The existing cluster decides the platform, the distribution and the values it recorded: region, base domain and pull secret. `create` doesn't ask for recorded values, and flags with other values are rejected, also `--platform` and `--distribution`. `--instance-type` and `--workers` only apply to new clusters.
+
+A standalone AKS or EKS cluster has no recorded base domain and pull secret yet. Adding the HyperShift operator to it asks for them, or takes the flags, and records them for later runs.
 
 <details>
 <summary>Recording: add a hosted cluster to the current cluster</summary>
@@ -51,20 +65,37 @@ The existing cluster decides the platform and the values it recorded: region, ba
 
 </details>
 
+### How long it takes
+
+| Distribution | Without HyperShift | With a hosted cluster |
+|---|---|---|
+| OpenShift | 45 minutes | 1 hour |
+| EKS | 10 minutes | 30 minutes |
+| AKS | TODO | TODO |
+
 ### Examples
 
 ```sh
 # Everything from flags, ask nothing
-hyperctl create --yes --platform aws --setup hosted --release 5.1.0-ec.0 --name "$USER-karpenter" --region eu-central-1
+hyperctl create --yes --distribution openshift --platform aws --setup hosted --release 5.1.0-ec.0 --name "$USER-karpenter" --region eu-central-1
 
 # Management cluster without a hosted cluster
-hyperctl create --setup management --name "$USER-mgmt" --release 5.1.0-ec.0
+hyperctl create --distribution openshift --platform aws --setup management --name "$USER-mgmt" --release 5.1.0-ec.0
+
+# AWS: EKS cluster without HyperShift, the platform is implied
+hyperctl create --yes --distribution eks --setup standalone --name "$USER-eks" --region eu-central-1
+
+# AWS: EKS cluster with HyperShift and a hosted cluster
+hyperctl create --distribution eks --setup hosted --release 5.1.0-ec.0 --name "$USER-eks" --region eu-central-1
+
+# AWS: add HyperShift and a hosted cluster to a standalone EKS cluster
+hyperctl create --cluster "$USER-eks" --release 5.1.0-ec.0
 
 # Azure: AKS with HyperShift and a hosted cluster
-hyperctl create --platform azure --setup hosted --release 5.1.0-ec.0 --name "$USER-aks"
+hyperctl create --distribution aks --setup hosted --release 5.1.0-ec.0 --name "$USER-aks"
 
 # Azure: AKS only
-hyperctl create --platform azure --setup standalone --name "$USER-aks"
+hyperctl create --distribution aks --setup standalone --name "$USER-aks"
 
 # A second hosted cluster with another release on the current cluster
 hyperctl create --release 5.2.0-ec.1
@@ -81,7 +112,7 @@ Several `create` runs can run at the same time for different clusters.
 ## Work with clusters
 
 ```sh
-hyperctl list                # all clusters, * marks the current one
+hyperctl list                # all clusters with platform and distribution, * marks the current one
 hyperctl use <name>          # make a cluster current
 hyperctl status              # state of the current cluster and its relatives
 ```

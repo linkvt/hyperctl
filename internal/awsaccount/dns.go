@@ -10,18 +10,24 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
+	"github.com/google/uuid"
 )
 
+// delegationTTL is the TTL in seconds of the NS record that delegates a zone.
+const delegationTTL = 300
+
 // clusterDNS are the DNS entries of a cluster: records in the public zone of
-// the base domain and private hosted zones.
+// the base domain, the public hosted zones of the cluster and its private
+// hosted zones.
 type clusterDNS struct {
 	publicZoneID string
 	records      []r53types.ResourceRecordSet
+	publicZones  []r53types.HostedZone
 	privateZones []r53types.HostedZone
 }
 
-// ClusterDNS describes the DNS entries the installer or HyperShift create
-// for a cluster with the given name.
+// ClusterDNS describes the DNS entries the installer, HyperShift or
+// EnsureDNSZone create for a cluster with the given name.
 func (a *Account) ClusterDNS(ctx context.Context, baseDomain, name string) ([]string, error) {
 	dns, err := a.findClusterDNS(ctx, baseDomain, name)
 	if err != nil {
@@ -30,6 +36,9 @@ func (a *Account) ClusterDNS(ctx context.Context, baseDomain, name string) ([]st
 	var entries []string
 	for _, r := range dns.records {
 		entries = append(entries, fmt.Sprintf("record %s %s", r.Type, decodeRecordName(aws.ToString(r.Name))))
+	}
+	for _, z := range dns.publicZones {
+		entries = append(entries, "public hosted zone "+aws.ToString(z.Name))
 	}
 	for _, z := range dns.privateZones {
 		entries = append(entries, "private hosted zone "+aws.ToString(z.Name))
@@ -46,7 +55,7 @@ func (a *Account) DeleteClusterDNS(ctx context.Context, baseDomain, name string)
 	if err := a.deleteRecords(ctx, dns.publicZoneID, dns.records); err != nil {
 		return err
 	}
-	for _, z := range dns.privateZones {
+	for _, z := range slices.Concat(dns.publicZones, dns.privateZones) {
 		if err := a.deleteHostedZone(ctx, aws.ToString(z.Id)); err != nil {
 			return err
 		}
@@ -54,26 +63,81 @@ func (a *Account) DeleteClusterDNS(ctx context.Context, baseDomain, name string)
 	return nil
 }
 
-func (a *Account) findClusterDNS(ctx context.Context, baseDomain, name string) (clusterDNS, error) {
-	var dns clusterDNS
+// EnsureDNSZone creates the public hosted zone unless it exists and delegates
+// it from the public zone of the base domain with an NS record. A trailing
+// dot and the case of the names are ignored.
+func (a *Account) EnsureDNSZone(ctx context.Context, baseDomain, zone string) error {
+	baseDomain = normalizeDomain(baseDomain)
+	zone = normalizeDomain(zone)
 	zones, err := a.hostedZones(ctx)
 	if err != nil {
-		return dns, err
+		return err
 	}
-	privateZoneNames := []string{
-		name + "." + baseDomain + ".",
-		name + ".hypershift.local.",
+	baseZoneID := publicZoneID(zones, baseDomain)
+	if baseZoneID == "" {
+		return fmt.Errorf("no public hosted zone for base domain %s", baseDomain)
 	}
+	zoneID := publicZoneID(zones, zone)
+	if zoneID == "" {
+		out, err := a.route53.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
+			Name:            aws.String(zone),
+			CallerReference: aws.String(uuid.NewString()),
+		})
+		if err != nil {
+			return fmt.Errorf("creating hosted zone %s: %w", zone, err)
+		}
+		zoneID = aws.ToString(out.HostedZone.Id)
+	}
+
+	out, err := a.route53.GetHostedZone(ctx, &route53.GetHostedZoneInput{Id: aws.String(zoneID)})
+	if err != nil {
+		return fmt.Errorf("getting hosted zone %s: %w", zone, err)
+	}
+	var nameServers []r53types.ResourceRecord
+	for _, server := range out.DelegationSet.NameServers {
+		nameServers = append(nameServers, r53types.ResourceRecord{Value: aws.String(server)})
+	}
+	_, err = a.route53.ChangeResourceRecordSets(ctx, &route53.ChangeResourceRecordSetsInput{
+		HostedZoneId: aws.String(baseZoneID),
+		ChangeBatch: &r53types.ChangeBatch{Changes: []r53types.Change{{
+			Action: r53types.ChangeActionUpsert,
+			ResourceRecordSet: &r53types.ResourceRecordSet{
+				Name:            aws.String(zone),
+				Type:            r53types.RRTypeNs,
+				TTL:             aws.Int64(delegationTTL),
+				ResourceRecords: nameServers,
+			},
+		}}},
+	})
+	if err != nil {
+		return fmt.Errorf("delegating hosted zone %s from %s: %w", zone, baseDomain, err)
+	}
+	return nil
+}
+
+// normalizeDomain returns the domain name without trailing dot and in
+// lowercase, as Route53 stores it.
+func normalizeDomain(name string) string {
+	return strings.ToLower(strings.TrimSuffix(name, "."))
+}
+
+// publicZoneID returns the ID of the public zone with the given name, or "".
+func publicZoneID(zones []r53types.HostedZone, name string) string {
 	for _, z := range zones {
-		zoneName := aws.ToString(z.Name)
-		private := z.Config != nil && z.Config.PrivateZone
-		switch {
-		case !private && zoneName == baseDomain+".":
-			dns.publicZoneID = aws.ToString(z.Id)
-		case private && slices.Contains(privateZoneNames, zoneName):
-			dns.privateZones = append(dns.privateZones, z)
+		if (z.Config == nil || !z.Config.PrivateZone) && aws.ToString(z.Name) == name+"." {
+			return aws.ToString(z.Id)
 		}
 	}
+	return ""
+}
+
+func (a *Account) findClusterDNS(ctx context.Context, baseDomain, name string) (clusterDNS, error) {
+	baseDomain = normalizeDomain(baseDomain)
+	zones, err := a.hostedZones(ctx)
+	if err != nil {
+		return clusterDNS{}, err
+	}
+	dns := selectClusterZones(zones, baseDomain, name)
 	if dns.publicZoneID == "" {
 		return dns, fmt.Errorf("no public hosted zone for base domain %s", baseDomain)
 	}
@@ -82,16 +146,54 @@ func (a *Account) findClusterDNS(ctx context.Context, baseDomain, name string) (
 	if err != nil {
 		return dns, err
 	}
-	recordNames := []string{
+	dns.records = selectClusterRecords(records, baseDomain, name)
+	return dns, nil
+}
+
+// selectClusterZones returns the public zone of the base domain and the zones
+// of the cluster. The cluster's private zones and its public zone can have
+// the same name, they are told apart by their PrivateZone setting. Route53
+// stores names in lowercase, so the cluster name is compared in lowercase.
+func selectClusterZones(zones []r53types.HostedZone, baseDomain, name string) clusterDNS {
+	var dns clusterDNS
+	name = strings.ToLower(name)
+	clusterZoneName := name + "." + baseDomain + "."
+	privateZoneNames := []string{
+		clusterZoneName,
+		name + ".hypershift.local.",
+	}
+	for _, z := range zones {
+		zoneName := aws.ToString(z.Name)
+		private := z.Config != nil && z.Config.PrivateZone
+		switch {
+		case !private && zoneName == baseDomain+".":
+			dns.publicZoneID = aws.ToString(z.Id)
+		case !private && zoneName == clusterZoneName:
+			dns.publicZones = append(dns.publicZones, z)
+		case private && slices.Contains(privateZoneNames, zoneName):
+			dns.privateZones = append(dns.privateZones, z)
+		}
+	}
+	return dns
+}
+
+// selectClusterRecords returns the records of the cluster in the zone of the
+// base domain: the endpoints and the delegation of its public zone.
+func selectClusterRecords(records []r53types.ResourceRecordSet, baseDomain, name string) []r53types.ResourceRecordSet {
+	name = strings.ToLower(name)
+	endpointNames := []string{
 		"api." + name + "." + baseDomain + ".",
 		"*.apps." + name + "." + baseDomain + ".",
 	}
+	delegationName := name + "." + baseDomain + "."
+	var selected []r53types.ResourceRecordSet
 	for _, r := range records {
-		if slices.Contains(recordNames, decodeRecordName(aws.ToString(r.Name))) {
-			dns.records = append(dns.records, r)
+		recordName := decodeRecordName(aws.ToString(r.Name))
+		if slices.Contains(endpointNames, recordName) || (r.Type == r53types.RRTypeNs && recordName == delegationName) {
+			selected = append(selected, r)
 		}
 	}
-	return dns, nil
+	return selected
 }
 
 func (a *Account) hostedZones(ctx context.Context) ([]r53types.HostedZone, error) {

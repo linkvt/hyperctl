@@ -31,7 +31,7 @@ azure:
 | `hypershift` | Path of the `hypershift` binary |
 | `region`, `baseDomain` | AWS region and base domain |
 | `oidcBucket` | S3 bucket for the OIDC documents on AWS |
-| `mgmtInstanceType`, `mgmtWorkers` | Size of new AWS clusters |
+| `mgmtInstanceType`, `mgmtWorkers` | Size of new OpenShift clusters on AWS, EKS has no size |
 | `azure.location`, `azure.baseDomain` | Azure location and base domain |
 | `azure.baseDomainResourceGroup` | Resource group of the base domain's DNS zone |
 | `azure.resourceGroup`, `azure.oidcStorageAccount`, `azure.dnsZone` | Names of the [shared Azure resources](azure.md#shared-resources) |

@@ -6,7 +6,7 @@
 Interactive CLI that creates clusters for Karpenter development:
 
 - A HyperShift management cluster with an AutoNode hosted cluster, or just parts of it
-- On AWS (OpenShift management cluster) or Azure (AKS management cluster)
+- On AWS (OpenShift or EKS management cluster) or Azure (AKS management cluster)
 - Access to the hosted and the management cluster through one `KUBECONFIG`
 
 ![hyperctl create on AWS](docs/assets/create.webp)
@@ -18,7 +18,8 @@ Interactive CLI that creates clusters for Karpenter development:
 - Go, the version in [go.mod](go.mod)
 - `oc`
 - `hypershift`, built from [openshift/hypershift](https://github.com/openshift/hypershift) with `make build`. Not needed for clusters without HyperShift.
-- A pull secret, by default `~/.openshift/pull-secret-latest.json`. Not needed for an AKS cluster without HyperShift.
+- The `aws` CLI for EKS clusters
+- A pull secret, by default `~/.openshift/pull-secret-latest.json`. Not needed for an AKS or EKS cluster without HyperShift.
 
 ## Installation
 

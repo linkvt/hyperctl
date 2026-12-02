@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -52,8 +51,8 @@ func runDestroy(ctx context.Context, cmd *cli.Command, deps Deps) error {
 		return err
 	}
 	// A cluster whose creation never started has no record, destroying it
-	// is a no-op on either platform.
-	platform, err := newPlatform(cmp.Or(sel.management().record.Platform, platformAWS), deps, sel.dirs, sel.store)
+	// is a no-op on every platform.
+	platform, err := newPlatform(sel.management().record.platform(), deps, sel.dirs, sel.store)
 	if err != nil {
 		return err
 	}
@@ -150,7 +149,7 @@ func runDestroyShared(ctx context.Context, cmd *cli.Command, deps Deps) error {
 	}
 	var remaining []string
 	for _, c := range list {
-		if c.record.Platform == platformName {
+		if c.recorded && c.record.platform() == platformName {
 			remaining = append(remaining, c.name())
 		}
 	}

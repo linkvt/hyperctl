@@ -41,23 +41,23 @@ func printClusters(w io.Writer, clusters clusterList, current string) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "  NAME\tPLATFORM\tSETUP\tPHASE")
+	_, _ = fmt.Fprintln(tw, "  NAME\tPLATFORM\tDISTRIBUTION\tSETUP\tPHASE")
 	for _, c := range clusters {
 		marker := "  "
 		if c.name() == current {
 			marker = "* "
 		}
-		name, platform, setup, phase := c.mgmt, c.record.Platform, string(setupManagement), string(c.record.Phase)
+		name, platform, distribution, setup, phase := c.mgmt, c.record.platform(), c.record.distribution(), string(setupManagement), string(c.record.Phase)
 		if !c.record.hasOperator() {
 			setup = string(setupStandalone)
 		}
 		if c.isHosted() {
-			name, platform, setup = "└─ "+c.hosted, "", ""
+			name, platform, distribution, setup = "└─ "+c.hosted, "", "", ""
 		}
 		if !c.recorded {
-			platform, setup, phase = "", "", "not created"
+			platform, distribution, setup, phase = "", "", "", "not created"
 		}
-		_, _ = fmt.Fprintf(tw, "%s%s\t%s\t%s\t%s\n", marker, name, platform, setup, phase)
+		_, _ = fmt.Fprintf(tw, "%s%s\t%s\t%s\t%s\t%s\n", marker, name, platform, distribution, setup, phase)
 	}
 	return tw.Flush()
 }

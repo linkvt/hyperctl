@@ -11,7 +11,7 @@ func TestCreateDeletesDNSLeftoversOfUntrackedClusters(t *testing.T) {
 	env.aws.dns["test-mgmt-workload"] = []string{"private zone test-mgmt-workload.hypershift.local."}
 	env.aws.dns["unrelated"] = []string{"A api.unrelated.example.com."}
 
-	env.run(t, "create",
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",
@@ -34,7 +34,7 @@ func TestCreateRequiresConfirmationForDNSLeftovers(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.dns["test-mgmt"] = []string{"A api.test-mgmt.example.com."}
 
-	_, err := env.runErr(t, "create",
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--base-domain", "example.com",

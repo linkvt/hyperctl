@@ -233,6 +233,21 @@ func (s clusterStore) markOperatorInstalled(c clusterRef, baseDomain, pullSecret
 	return s.save(c, record)
 }
 
+// recordBaseDomain records the base domain of a management cluster, for
+// resources in its DNS zone that are created before the operator is
+// installed and must be deleted with the cluster.
+func (s clusterStore) recordBaseDomain(c clusterRef, baseDomain string) error {
+	record, found, err := s.load(c)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("%s has no record", c)
+	}
+	record.BaseDomain = baseDomain
+	return s.save(c, record)
+}
+
 // destroying returns the record of a cluster to destroy and whether it
 // exists. Without a record, creating the cluster never started and its
 // directory is removed.

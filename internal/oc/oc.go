@@ -81,10 +81,11 @@ func (c CLI) DeletePods(ctx context.Context, kubeconfig, namespace, selector str
 	return nil
 }
 
-// ApplyServerSide applies the manifests at a URL with server-side apply.
-func (c CLI) ApplyServerSide(ctx context.Context, kubeconfig, url string) error {
-	if _, err := c.run(ctx, kubeconfig, "apply", "--server-side", "-f", url); err != nil {
-		return fmt.Errorf("applying %s: %w", url, err)
+// ApplyServerSide applies the manifests at a URL or path with server-side
+// apply.
+func (c CLI) ApplyServerSide(ctx context.Context, kubeconfig, source string) error {
+	if _, err := c.run(ctx, kubeconfig, "apply", "--server-side", "-f", source); err != nil {
+		return fmt.Errorf("applying %s: %w", source, err)
 	}
 	return nil
 }

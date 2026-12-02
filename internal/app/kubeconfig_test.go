@@ -88,7 +88,7 @@ func TestKubeconfigNamesEntriesAfterClusters(t *testing.T) {
 func TestKubeconfigWithoutHostedClusterPrintsMgmt(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.installErr = errors.New("hypershift install: exit status 1")
-	_, _ = env.runErr(t, "create",
+	_, _ = env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
@@ -252,7 +252,7 @@ type kubeconfigFile struct {
 func (e *testEnv) startHostedInstallation(t *testing.T) string {
 	t.Helper()
 	e.hypershift.createClusterErr = errors.New("hypershift create cluster: exit status 1")
-	if _, err := e.runErr(t, "create",
+	if _, err := e.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--release", "5.1.0-ec.0",
 		"--region", "eu-central-1",
 		"--name", "test-mgmt",
