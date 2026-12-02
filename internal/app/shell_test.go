@@ -26,7 +26,7 @@ func TestShellRunsUserShell(t *testing.T) {
 		t.Errorf("servers: got %v, want the hosted cluster followed by the management cluster", got)
 	}
 	if got, want := env.stderr, ""+
-		"  Spawning a shell with KUBECONFIG, leave with exit or Ctrl-D\n"+
+		"  Spawning a shell with KUBECONFIG set, leave with exit or Ctrl-D\n"+
 		"    test-mgmt-workload (hosted, current), test-mgmt (management)\n"; got != want {
 		t.Errorf("info: got %q, want %q", got, want)
 	}
@@ -48,7 +48,7 @@ func TestShellInfoWithoutHostedCluster(t *testing.T) {
 	env.run(t, "shell")
 
 	if got, want := env.stderr, ""+
-		"  Spawning a shell with KUBECONFIG, leave with exit or Ctrl-D\n"+
+		"  Spawning a shell with KUBECONFIG set, leave with exit or Ctrl-D\n"+
 		"    test-mgmt (current)\n"; got != want {
 		t.Errorf("info: got %q, want %q", got, want)
 	}

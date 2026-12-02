@@ -55,5 +55,5 @@ func printShellInfo(w io.Writer, kubeconfigs []kubeconfigFile) {
 		}
 		entries[i] = fmt.Sprintf("%s (%s)", k.cluster, role)
 	}
-	_, _ = fmt.Fprintf(w, "  Spawning a shell with KUBECONFIG, leave with exit or Ctrl-D\n    %s\n", strings.Join(entries, ", "))
+	_, _ = fmt.Fprintf(w, "  Spawning a shell with KUBECONFIG set, leave with exit or Ctrl-D\n    %s\n", strings.Join(entries, ", "))
 }
