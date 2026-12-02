@@ -147,6 +147,16 @@ oc --context "$USER-karpenter" get hostedclusters -A  # the management cluster
 
 Each context is named after its cluster. The hosted kubeconfig is available while the hosted cluster is still installing; before that, only the management cluster is printed, or `kubeconfig --cluster <hosted>` fails.
 
+To use those kubeconfigs without exporting them, run a command or a shell with them:
+
+```sh
+hyperctl exec -- oc get nodes                        # one command
+hyperctl exec --cluster <name> -- kubectl get pods -A
+hyperctl shell                                       # until you exit it
+```
+
+`--` separates the command from the flags of hyperctl and is required once the command's own arguments start with `-`. The command runs with the same kubeconfigs in `KUBECONFIG` that `kubeconfig` prints, so the hosted cluster is the current context. Its exit code is the exit code of `hyperctl exec`; a command killed by a signal exits with 128 plus the signal number. `shell` needs a terminal, runs `$SHELL`, and reports the clusters it put in `KUBECONFIG`.
+
 ### Image overrides
 
 Replace a Karpenter image of a hosted cluster with your own build:

@@ -13,8 +13,10 @@ import (
 type Command struct {
 	Path string
 	Args []string
-	// Env is added to the environment of the hyperctl process.
+	// Env is added to the environment of the hyperctl process, overriding
+	// entries with the same key, as os/exec keeps the last value.
 	Env    []string
+	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
 }
@@ -33,6 +35,7 @@ func (Exec) Run(ctx context.Context, c Command) error {
 	if len(c.Env) > 0 {
 		cmd.Env = append(os.Environ(), c.Env...)
 	}
+	cmd.Stdin = c.Stdin
 	cmd.Stdout = c.Stdout
 	cmd.Stderr = c.Stderr
 	return cmd.Run()

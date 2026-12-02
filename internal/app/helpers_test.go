@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,12 @@ type testEnv struct {
 	awsPath       string
 	defaultRegion string
 	releasesURL   string
+	// binaries are the commands LookPath finds, mapped to their paths.
+	binaries map[string]string
+	// runner runs the commands hyperctl starts in a subprocess.
+	runner *fakeProcess
+	// stdin is the standard input of the commands hyperctl starts.
+	stdin io.Reader
 	// interactive runs hyperctl as in a terminal. Prompts fail in tests, as
 	// they find no terminal.
 	interactive bool
@@ -74,6 +81,8 @@ func newTestEnv(t *testing.T) *testEnv {
 		images:     &fakeReleaseImages{},
 		cluster:    cluster,
 		awsPath:    testAWSPath,
+		binaries:   map[string]string{},
+		runner:     &fakeProcess{},
 	}
 	mustMkdir(t, filepath.Join(e.home, ".aws"))
 	writeFile(t, filepath.Join(e.home, ".aws", "credentials"), "[default]\n", 0o600)
@@ -111,6 +120,8 @@ func (e *testEnv) runErr(t *testing.T, args ...string) (string, error) {
 		DefaultRegion: e.defaultRegion,
 		ReleasesURL:   e.releasesURL,
 		Interactive:   e.interactive,
+		Run:           e.runner.run,
+		Stdin:         e.stdin,
 		Stdout:        &out,
 		Stderr:        &stderr,
 	})
@@ -119,10 +130,14 @@ func (e *testEnv) runErr(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// lookPath finds the binaries in PATH: the hypershift binary and the aws CLI.
+// lookPath finds the binaries in PATH: the hypershift binary, the aws CLI and
+// the binaries of e.binaries.
 func (e *testEnv) lookPath(file string) (string, error) {
 	if file == "aws" && e.awsPath != "" {
 		return e.awsPath, nil
+	}
+	if path, found := e.binaries[file]; found {
+		return path, nil
 	}
 	return e.hypershift.lookPath(file)
 }

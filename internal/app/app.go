@@ -8,6 +8,7 @@ import (
 
 	"github.com/linkvt/hyperctl/internal/hypershift"
 	"github.com/linkvt/hyperctl/internal/ocp"
+	"github.com/linkvt/hyperctl/internal/process"
 )
 
 // Hypershift are the hypershift CLI operations hyperctl uses, see the
@@ -61,7 +62,10 @@ type Deps struct {
 	// management cluster of kubeconfig and writing its output to out.
 	Hypershift func(path, kubeconfig string, out io.Writer) Hypershift
 	// LookPath finds a binary in PATH, see exec.LookPath.
-	LookPath      func(file string) (string, error)
+	LookPath func(file string) (string, error)
+	// Run runs a command in a subprocess with the environment of cmd and its
+	// standard streams, and returns its exit code.
+	Run           func(ctx context.Context, cmd process.Command) (int, error)
 	ReleaseImages ReleaseImages
 	Cluster       ClusterAPI
 	// DefaultRegion is the region of the active AWS profile, if any.
@@ -71,6 +75,7 @@ type Deps struct {
 	// Interactive enables prompts for values not given as flags, unless
 	// --yes is given, and spinners. It requires a terminal.
 	Interactive bool
+	Stdin       io.Reader
 	Stdout      io.Writer
 	Stderr      io.Writer
 }
@@ -88,10 +93,12 @@ func New(deps Deps) *cli.Command {
 			cacheCommand(),
 			createCommand(deps),
 			destroyCommand(deps),
+			execCommand(deps),
 			imageCommand(deps),
 			kubeconfigCommand(deps),
 			listCommand(),
 			releasesCommand(deps),
+			shellCommand(deps),
 			statusCommand(deps),
 			useCommand(),
 		},
