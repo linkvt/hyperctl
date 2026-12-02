@@ -758,6 +758,155 @@ func TestCreateUsesHypershiftFromConfig(t *testing.T) {
 	}
 }
 
+// TestCreateRemembersHypershiftFromFlag expects destroy to find the binary
+// that create got with --hypershift.
+func TestCreateRemembersHypershiftFromFlag(t *testing.T) {
+	env := newTestEnv(t)
+	const path = "/opt/hypershift/bin/hypershift"
+	env.hypershift.path = ""
+	env.hypershift.binaries = append(env.hypershift.binaries, path)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", path,
+	)
+	env.run(t, "destroy", "--cluster", "test-mgmt", "--yes")
+
+	if got := single(t, env.hypershift.destroys).path; got != path {
+		t.Errorf("hypershift binary of destroy: got %s, want %s", got, path)
+	}
+}
+
+// TestCreateRemembersRelativeHypershiftFromFlag expects the config file to
+// hold the absolute path, so that destroy finds the binary from any directory.
+func TestCreateRemembersRelativeHypershiftFromFlag(t *testing.T) {
+	env := newTestEnv(t)
+	dir := t.TempDir()
+	absolute := filepath.Join(dir, "bin", "hypershift")
+	env.hypershift.path = ""
+	env.hypershift.binaries = append(env.hypershift.binaries, absolute)
+	t.Chdir(dir)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", "bin/hypershift",
+	)
+	t.Chdir(t.TempDir())
+	env.run(t, "destroy", "--cluster", "test-mgmt", "--yes")
+
+	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
+	if got := readFile(t, configPath); got != "hypershift: "+absolute {
+		t.Errorf("config file: got %q, want the absolute path %s", got, absolute)
+	}
+	if got := single(t, env.hypershift.destroys).path; got != absolute {
+		t.Errorf("hypershift binary of destroy: got %s, want %s", got, absolute)
+	}
+}
+
+// TestCreateKeepsHypershiftOfConfig expects --hypershift not to replace the
+// binary in the config file.
+// TestCreateResolvesBareHypershiftNameInPath expects a bare name passed with
+// --hypershift to be looked up in PATH, not in the working directory.
+func TestCreateResolvesBareHypershiftNameInPath(t *testing.T) {
+	env := newTestEnv(t)
+	const path = "/opt/hypershift/bin/hypershift"
+	env.hypershift.path = path
+	env.hypershift.binaries = []string{path}
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", "hypershift",
+	)
+
+	if got := single(t, env.hypershift.clusters).path; got != path {
+		t.Errorf("hypershift binary: got %s, want %s", got, path)
+	}
+}
+func TestCreateKeepsHypershiftOfConfig(t *testing.T) {
+	env := newTestEnv(t)
+	const configured, flagged = "/opt/hypershift/bin/hypershift", "/opt/other/bin/hypershift"
+	env.hypershift.binaries = append(env.hypershift.binaries, configured, flagged)
+	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
+	mustMkdir(t, filepath.Dir(configPath))
+	writeFile(t, configPath, "hypershift: "+configured+"\n", 0o600)
+
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", flagged,
+	)
+
+	if got := single(t, env.hypershift.clusters).path; got != flagged {
+		t.Errorf("hypershift binary: got %s, want %s", got, flagged)
+	}
+	if got := readFile(t, configPath); got != "hypershift: "+configured {
+		t.Errorf("config file: got %q, want the configured binary", got)
+	}
+}
+
+// TestCreateRejectsBareHypershiftNameNotInPath expects a bare name passed with
+// --hypershift that PATH does not resolve to fail, not to run a file of that
+// name in the working directory.
+func TestCreateRejectsBareHypershiftNameNotInPath(t *testing.T) {
+	env := newTestEnv(t)
+	t.Chdir(t.TempDir())
+	inWorkingDirectory, err := filepath.Abs("hypershift-local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, inWorkingDirectory, "#!/bin/sh\n", 0o700)
+	env.hypershift.binaries = append(env.hypershift.binaries, inWorkingDirectory)
+
+	_, err = env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+		"--hypershift", "hypershift-local",
+	)
+
+	if err == nil || !strings.Contains(err.Error(), "hypershift-local") {
+		t.Errorf("expected an error naming hypershift-local, got %v", err)
+	}
+	if got := len(env.hypershift.installs); got != 0 {
+		t.Errorf("expected no hypershift run, got %d installs", got)
+	}
+}
+
+// TestCreateRejectsHypershiftInRelativePathEntry expects a binary that PATH
+// finds in a relative directory, which exec.LookPath reports with exec.ErrDot,
+// not to run.
+func TestCreateRejectsHypershiftInRelativePathEntry(t *testing.T) {
+	env := newTestEnv(t)
+	env.hypershift.relativePath = "bin/hypershift"
+	env.hypershift.binaries = append(env.hypershift.binaries, "bin/hypershift")
+
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+	)
+
+	if err == nil || !strings.Contains(err.Error(), "hypershift binary not found in PATH") {
+		t.Errorf("expected the missing binary error, got %v", err)
+	}
+	if got := len(env.hypershift.installs); got != 0 {
+		t.Errorf("expected no hypershift run, got %d installs", got)
+	}
+}
+
 func TestCreateSkipsInstalledCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)

@@ -43,6 +43,25 @@ func TestDestroyHostedDestroysOnlyHostedCluster(t *testing.T) {
 	}
 }
 
+// TestDestroyDoesNotSaveHypershiftFromFlag expects destroy to use the
+// --hypershift binary for its run and to leave the config file alone.
+func TestDestroyDoesNotSaveHypershiftFromFlag(t *testing.T) {
+	env := newTestEnv(t)
+	const path = "/opt/hypershift/bin/hypershift"
+	env.hypershift.binaries = append(env.hypershift.binaries, path)
+	env.createClusters(t)
+
+	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes", "--hypershift", path)
+
+	if got := single(t, env.hypershift.destroys).path; got != path {
+		t.Errorf("hypershift binary of destroy: got %s, want %s", got, path)
+	}
+	configPath := filepath.Join(env.home, ".config", "hyperctl", "config.yaml")
+	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+		t.Errorf("expected no config file, got stat error %v", err)
+	}
+}
+
 func TestDestroyHostedDestroysInfraWhenManagementClusterIsUnreachable(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)

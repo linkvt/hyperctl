@@ -21,7 +21,7 @@ func destroyCommand(deps Deps) *cli.Command {
 		Flags: []cli.Flag{
 			clusterFlag(),
 			&cli.BoolFlag{Name: "yes", Usage: "Do not ask anything, also not for confirmation"},
-			&cli.StringFlag{Name: "hypershift", Usage: "Path to the hypershift binary (default: from PATH)"},
+			&cli.StringFlag{Name: "hypershift", Usage: "Path to the hypershift binary (default: from the config file or PATH)"},
 			&cli.StringFlag{Name: "platform", Usage: "Platform of the shared resources to destroy, aws or azure"},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -105,7 +105,7 @@ func destroyHypershift(ctx context.Context, cmd *cli.Command, deps Deps, sel sel
 	if err != nil {
 		return nil, err
 	}
-	path, err := resolveHypershift(ctx, cmd, deps, sel.dirs, cfg)
+	path, err := resolveHypershift(ctx, cmd, deps, sel.dirs, &cfg, false)
 	if err != nil {
 		return nil, err
 	}

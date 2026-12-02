@@ -44,16 +44,16 @@ func createCommand(deps Deps) *cli.Command {
 			&cli.StringFlag{Name: "region", Usage: "AWS region or Azure location, e.g. westus3 or germanywestcentral (default: last used, AWS profile region or " + defaultAzureLocation + ")"},
 			&cli.StringFlag{Name: "base-domain", Usage: "Base domain with a public DNS zone (default: " + defaultBaseDomain + ", on Azure " + defaultAzureBaseDomain + ")"},
 			&cli.StringFlag{Name: "cluster", Usage: "Existing cluster to add the HyperShift operator and a hosted cluster to (default: the current cluster unless --name is set)"},
-			&cli.StringFlag{Name: "name", Usage: "Name of a new standalone or management cluster, lowercase, at most 52 characters (default: $USER-karpenter)"},
+			&cli.StringFlag{Name: "name", Usage: "Name of a new standalone or management cluster, lowercase letters, digits and hyphens, at most 52 characters (default: $USER-karpenter)"},
 			&cli.StringFlag{Name: "pull-secret", Usage: "Path to the pull secret file (default: ~/.openshift/pull-secret-latest.json)"},
 			&cli.StringFlag{Name: "ssh-key", Usage: "Path to an SSH public key for node access (optional)"},
 			&cli.BoolFlag{Name: "yes", Usage: "Do not ask anything: use the defaults for values not given as flags, skip the confirmation and delete DNS leftovers of previous clusters"},
 			&cli.StringFlag{Name: "setup", Usage: "What to create: standalone (a cluster without HyperShift), management (a management cluster with the HyperShift operator) or hosted (a management cluster with an AutoNode hosted cluster); with --cluster hosted adds a hosted cluster, management only the HyperShift operator (default: last used, or hosted; with --cluster hosted)"},
 			&cli.BoolFlag{Name: "standalone-karpenter-operator", Value: true, Usage: "Run the standalone karpenter-operator in hosted clusters, =false (AWS only) runs the one embedded in the HyperShift operator image"},
-			&cli.StringFlag{Name: "hosted-name", Usage: "Name of the new hosted cluster, lowercase, at most 52 characters (default: the first free of <name>-workload, <name>-workload-2, ...)"},
+			&cli.StringFlag{Name: "hosted-name", Usage: "Name of the new hosted cluster, lowercase letters, digits and hyphens, at most 52 characters (default: the first free of <name>-workload, <name>-workload-2, ..., with <name> shortened to fit)"},
 			&cli.StringFlag{Name: "instance-type", Usage: "EC2 instance type or Azure VM size of the management cluster nodes, not for EKS which sizes its nodes itself (default: " + defaultSize.InstanceType + ", on Azure " + defaultAzureVMSize + ")"},
 			&cli.IntFlag{Name: "workers", HideDefault: true, Usage: "Worker nodes of the management cluster, on Azure the number of AKS nodes, not for EKS (default: 3; on AWS 0 or 1 runs a compact cluster in one zone)"},
-			&cli.StringFlag{Name: "hypershift", Usage: "Path to the hypershift binary (default: from PATH)"},
+			&cli.StringFlag{Name: "hypershift", Usage: "Path to the hypershift binary (default: from the config file or PATH; saved to the config file if it has none)"},
 			&cli.StringFlag{Name: "oidc-bucket", Usage: "S3 bucket for OIDC discovery documents on AWS, created if missing (default: $USER-hypershift-oidc)"},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -104,7 +104,7 @@ func runCreate(ctx context.Context, cmd *cli.Command, deps Deps) error {
 	}
 	var hypershiftPath string
 	if setup.operator() {
-		if hypershiftPath, err = resolveHypershift(ctx, cmd, deps, dirs, cfg); err != nil {
+		if hypershiftPath, err = resolveHypershift(ctx, cmd, deps, dirs, &cfg, true); err != nil {
 			return err
 		}
 		p.done("hypershift %s", hypershiftPath)
