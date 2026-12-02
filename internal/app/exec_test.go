@@ -3,6 +3,7 @@ package app_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,8 +21,8 @@ func TestExecRunsCommandWithKubeconfig(t *testing.T) {
 	if got, want := call.Path, "/usr/local/bin/oc"; got != want {
 		t.Errorf("path: got %q, want %q", got, want)
 	}
-	if got, want := strings.Join(call.Args, " "), "get nodes"; got != want {
-		t.Errorf("args: got %q, want %q", got, want)
+	if want := []string{"get", "nodes"}; !slices.Equal(call.Args, want) {
+		t.Errorf("args: got %q, want %q", call.Args, want)
 	}
 	got, want := kubeconfigServers(t, call.Env), []string{"https://api.hosted.fake:6443", "https://api.mgmt.fake:6443"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
@@ -30,14 +31,35 @@ func TestExecRunsCommandWithKubeconfig(t *testing.T) {
 }
 
 func TestExecPassesArgumentsVerbatim(t *testing.T) {
-	env := newTestEnv(t)
-	env.createClusters(t)
-	env.binaries["oc"] = "/usr/local/bin/oc"
+	tests := map[string]struct {
+		args []string
+		want []string
+	}{
+		"flags of the command": {
+			args: []string{"--cluster", "test-mgmt-workload", "--", "oc", "get", "pods", "-o", "wide"},
+			want: []string{"get", "pods", "-o", "wide"},
+		},
+		"without the separator": {
+			args: []string{"oc", "get", "pods", "-o", "wide"},
+			want: []string{"get", "pods", "-o", "wide"},
+		},
+		"a flag hyperctl knows": {
+			args: []string{"oc", "get", "pods", "--cluster", "other"},
+			want: []string{"get", "pods", "--cluster", "other"},
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+			env.createClusters(t)
+			env.binaries["oc"] = "/usr/local/bin/oc"
 
-	env.run(t, "exec", "--cluster", "test-mgmt-workload", "--", "oc", "get", "pods", "-o", "wide")
+			env.run(t, append([]string{"exec"}, tc.args...)...)
 
-	if got, want := strings.Join(env.runner.last(t).Args, " "), "get pods -o wide"; got != want {
-		t.Errorf("args: got %q, want %q", got, want)
+			if got := env.runner.last(t).Args; !slices.Equal(got, tc.want) {
+				t.Errorf("args: got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -90,13 +112,20 @@ func TestExecRequiresCommand(t *testing.T) {
 	}
 }
 
-func TestExecHintsSeparator(t *testing.T) {
+func TestExecHelpAndUnknownFlags(t *testing.T) {
 	env := newTestEnv(t)
 
-	_, err := env.runErr(t, "exec", "oc", "get", "pods", "-o", "wide")
+	out, err := env.runErr(t, "exec", "--help")
+	if err != nil {
+		t.Fatalf("exec --help: %v", err)
+	}
+	if !strings.Contains(out, "hyperctl exec") {
+		t.Errorf("got help %q, want the usage of exec", out)
+	}
 
-	if err == nil || !strings.Contains(err.Error(), "hyperctl exec -- <command>") {
-		t.Errorf("got error %v, want a hint to --", err)
+	_, err = env.runErr(t, "exec", "--bogus", "oc")
+	if err == nil || !strings.Contains(err.Error(), "flag provided but not defined") {
+		t.Errorf("got error %v, want the unknown flag", err)
 	}
 }
 
@@ -138,6 +167,7 @@ func TestExecConnectsStreams(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 	env.binaries["oc"] = "/usr/local/bin/oc"
+	env.stdin = strings.NewReader("typed\n")
 	env.runner.stdout = "hosted\n"
 	env.runner.stderr = "warning\n"
 
@@ -151,6 +181,9 @@ func TestExecConnectsStreams(t *testing.T) {
 	}
 	if got, want := env.stderr, "warning\n"; got != want {
 		t.Errorf("stderr: got %q, want %q", got, want)
+	}
+	if call := env.runner.last(t); call.Stdin != env.stdin {
+		t.Errorf("stdin: got %v, want the standard input of hyperctl", call.Stdin)
 	}
 }
 

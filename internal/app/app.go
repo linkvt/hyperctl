@@ -75,9 +75,11 @@ type Deps struct {
 	// Interactive enables prompts for values not given as flags, unless
 	// --yes is given, and spinners. It requires a terminal.
 	Interactive bool
-	Stdin       io.Reader
-	Stdout      io.Writer
-	Stderr      io.Writer
+	// Stdin is the standard input of the commands hyperctl runs, see execCommand
+	// and shellCommand.
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
 }
 
 // New returns the hyperctl root command.

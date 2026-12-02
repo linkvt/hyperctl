@@ -15,8 +15,6 @@ type fakeProcess struct {
 	stdout, stderr string
 	// exitCode is the exit code of a command that fails.
 	exitCode int
-	// err fails a command without an exit code.
-	err error
 	// calls are the commands in the order they ran.
 	calls []process.Command
 }
@@ -29,7 +27,7 @@ func (f *fakeProcess) run(_ context.Context, cmd process.Command) (int, error) {
 	if cmd.Stderr != nil {
 		_, _ = io.WriteString(cmd.Stderr, f.stderr)
 	}
-	return f.exitCode, f.err
+	return f.exitCode, nil
 }
 
 // last returns the command that ran last.
