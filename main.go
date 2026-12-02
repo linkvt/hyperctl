@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -25,10 +26,28 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+	// Commands hyperctl starts get the signal that stopped hyperctl, so both
+	// interrupts and terminations reach them, see process.Forward.
+	var stopped atomic.Pointer[os.Signal]
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		received := <-signals
+		stopped.Store(&received)
+		cancel()
+		// A second signal ends hyperctl at once, so a command that ignores the
+		// forwarded one cannot keep it alive.
+		signal.Stop(signals)
+	}()
 
-	if err := run(ctx); err != nil {
+	if err := run(ctx, func() os.Signal {
+		if received := stopped.Load(); received != nil {
+			return *received
+		}
+		return os.Interrupt
+	}); err != nil {
 		// A command hyperctl ran exited with its own code, which hyperctl
 		// passes on without a message of its own.
 		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
@@ -39,7 +58,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, stopped func() os.Signal) error {
 	awsConfig, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return fmt.Errorf("loading AWS config: %w", err)
@@ -56,7 +75,7 @@ func run(ctx context.Context) error {
 		},
 		LookPath: exec.LookPath,
 		Run: func(ctx context.Context, cmd process.Command) (int, error) {
-			err := process.Exec{}.Run(ctx, cmd)
+			err := process.Forward{Signal: stopped}.Run(ctx, cmd)
 			exitErr, ok := errors.AsType[*exec.ExitError](err)
 			if !ok {
 				return 0, err
