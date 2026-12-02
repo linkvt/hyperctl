@@ -282,12 +282,24 @@ func readKubeconfig(t *testing.T, path string) kubeconfigFile {
 func TestKubeconfigLeavesNamedFilesAlone(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
-	for path := range strings.SplitSeq(strings.TrimSpace(env.run(t, "kubeconfig")), string(os.PathListSeparator)) {
+	paths := strings.Split(strings.TrimSpace(env.run(t, "kubeconfig")), string(os.PathListSeparator))
+	for _, path := range paths {
 		if err := os.Chmod(path, 0o444); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// Succeeds only while naming leaves the renamed kubeconfigs untouched.
 	env.run(t, "kubeconfig")
+
+	// A rewrite replaces the file with the one it names, which it creates with
+	// mode 0600.
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o444 {
+			t.Errorf("%s: mode %v, want 0444", path, info.Mode().Perm())
+		}
+	}
 }
