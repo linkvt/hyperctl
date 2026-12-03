@@ -63,6 +63,8 @@ type testEnv struct {
 	// interactive runs hyperctl as in a terminal. Prompts fail in tests, as
 	// they find no terminal.
 	interactive bool
+	// version is the module version hyperctl reports, see --version.
+	version string
 	// stderr is the error output of the last run.
 	stderr string
 }
@@ -119,6 +121,7 @@ func (e *testEnv) runErr(t *testing.T, args ...string) (string, error) {
 		Cluster:       e.cluster,
 		DefaultRegion: e.defaultRegion,
 		ReleasesURL:   e.releasesURL,
+		Version:       e.version,
 		Interactive:   e.interactive,
 		Run:           e.runner.run,
 		Stdin:         e.stdin,

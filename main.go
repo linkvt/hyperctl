@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"sync/atomic"
 	"syscall"
 
@@ -89,10 +90,22 @@ func run(ctx context.Context, stopped func() os.Signal) error {
 		Cluster:       oc.New(),
 		DefaultRegion: awsConfig.Region,
 		ReleasesURL:   releases.DefaultURL,
+		Version:       moduleVersion(),
 		Interactive:   term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),
 		Stdin:         os.Stdin,
 		Stdout:        os.Stdout,
 		Stderr:        os.Stderr,
 	})
 	return cmd.Run(ctx, os.Args)
+}
+
+// moduleVersion is the version of the hyperctl module the binary was built
+// from: the release tag of a `go install`ed binary, the pseudo-version of
+// the checkout otherwise.
+func moduleVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "(unknown)"
+	}
+	return info.Main.Version
 }
