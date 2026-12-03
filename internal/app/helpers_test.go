@@ -91,14 +91,33 @@ func newTestEnv(t *testing.T) *testEnv {
 	writeFile(t, filepath.Join(e.home, ".aws", "credentials"), "[default]\n", 0o600)
 	writeFile(t, e.pullSecret, testPullSecret, 0o600)
 
+	// os.UserHomeDir reads HOME on Unix and USERPROFILE on Windows, and the
+	// XDG defaults stay empty, so hyperctl only sees directories of this test.
 	t.Setenv("HOME", e.home)
+	t.Setenv("USERPROFILE", e.home)
 	t.Setenv("USER", "tester")
 	for _, v := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 		t.Setenv(v, "")
 	}
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "")
+	requireTestDirs(t, root)
 	seedSigningKey(t, e)
 	return e
+}
+
+// requireTestDirs fails unless hyperctl resolves its directories below root,
+// so that a test never reads or writes the directories of the user running it.
+func requireTestDirs(t *testing.T, root string) {
+	t.Helper()
+	dirs, err := xdg.Resolve("hyperctl")
+	if err != nil {
+		t.Fatalf("resolving XDG directories: %v", err)
+	}
+	for _, dir := range []string{dirs.Config, dirs.Data, dirs.State, dirs.Cache} {
+		if !strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			t.Fatalf("hyperctl resolves %s outside the test directory %s", dir, root)
+		}
+	}
 }
 
 // seedSigningKey writes the signing key create expects, so that tests do not
