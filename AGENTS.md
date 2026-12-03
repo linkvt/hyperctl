@@ -35,3 +35,8 @@ Behaviour against real systems (AWS and Azure adapters, release controller, CLI 
 
 - Run `make verify` before committing. CI runs `make verify-ci`, which fails on unformatted code instead of rewriting it and runs the tests with the race detector.
 - Conventional commits with DCO sign-off (`git commit -s`), one feature per commit.
+
+## Releases
+
+Releases come from the conventional commits on `main`: Release Please opens a release pull request, merging it tags `v<version>` and creates the GitHub Release.
+Commit types decide the version bump, so keep them meaningful.
