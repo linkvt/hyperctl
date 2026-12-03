@@ -13,6 +13,7 @@ import (
 
 	"github.com/linkvt/hyperctl/internal/app"
 	"github.com/linkvt/hyperctl/internal/awsaccount"
+	"github.com/linkvt/hyperctl/internal/xdg"
 )
 
 const (
@@ -96,7 +97,28 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Setenv(v, "")
 	}
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "")
+	seedSigningKey(t, e)
 	return e
+}
+
+// seedSigningKey writes the signing key create expects, so that tests do not
+// each generate one. The key in testdata is only parsed, no test signs with it.
+func seedSigningKey(t *testing.T, e *testEnv) {
+	t.Helper()
+	path := e.signingKeyFile(t)
+	mustMkdir(t, filepath.Dir(path))
+	writeFile(t, path, readFile(t, filepath.Join("testdata", "azure", "serviceaccount-signer.private")), 0o600)
+}
+
+// signingKeyFile is where create stores the signing key of the OIDC issuer, see
+// azureShared.
+func (e *testEnv) signingKeyFile(t *testing.T) string {
+	t.Helper()
+	dirs, err := xdg.Resolve("hyperctl")
+	if err != nil {
+		t.Fatalf("resolving XDG directories: %v", err)
+	}
+	return filepath.Join(dirs.Data, "azure", "serviceaccount-signer.private")
 }
 
 // run executes hyperctl with the given arguments and fails the test on error.

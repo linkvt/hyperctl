@@ -35,6 +35,10 @@ var (
 func TestCreateAzureCreatesSharedResources(t *testing.T) {
 	env := newTestEnv(t)
 
+	// A new machine has no signing key, create generates one.
+	if err := os.Remove(env.signingKeyFile(t)); err != nil {
+		t.Fatal(err)
+	}
 	env.createAzureClusters(t)
 
 	if got := env.azure.resourceGroups["tester-hyperctl"]; got != testAzureLocation {
