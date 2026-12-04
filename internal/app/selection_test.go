@@ -17,7 +17,7 @@ func TestSelectionFailsForUnknownCluster(t *testing.T) {
 	} {
 		_, err := env.runErr(t, args...)
 
-		if want := "cluster missing does not exist, clusters: test-mgmt, test-mgmt-workload"; err == nil || err.Error() != want {
+		if want := "cluster missing does not exist, clusters: test-mgmt, test-mgmt-hosted"; err == nil || err.Error() != want {
 			t.Errorf("%v: got %v, want %q", args, err, want)
 		}
 	}
@@ -30,7 +30,7 @@ func TestSelectionWithoutCurrentCluster(t *testing.T) {
 
 	_, err := env.runErr(t, "status")
 
-	if want := "no current cluster, select one with: hyperctl use <name>\nclusters: test-mgmt, test-mgmt-workload"; err == nil || err.Error() != want {
+	if want := "no current cluster, select one with: hyperctl use <name>\nclusters: test-mgmt, test-mgmt-hosted"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %q", err, want)
 	}
 }

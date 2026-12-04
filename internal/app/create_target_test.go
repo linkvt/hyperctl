@@ -20,10 +20,10 @@ func TestCreateClustersOnDifferentPlatforms(t *testing.T) {
 	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 
 	want := "" +
-		"  NAME                   PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
-		"* test-aks               azure     aks           standalone  Installed\n" +
-		"  test-mgmt              aws       openshift     management  Installed\n" +
-		"  └─ test-mgmt-workload                                      Installed\n"
+		"  NAME                 PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
+		"* test-aks             azure     aks           standalone  Installed\n" +
+		"  test-mgmt            aws       openshift     management  Installed\n" +
+		"  └─ test-mgmt-hosted                                      Installed\n"
 	if out := env.run(t, "list"); out != want {
 		t.Errorf("list:\ngot:\n%s\nwant:\n%s", out, want)
 	}
@@ -57,7 +57,7 @@ func TestCreateNewClusterTakesPlatformFromFlag(t *testing.T) {
 
 // TestCreateAddsToCurrentCluster expects create without --cluster or
 // --name to add a hosted cluster to the current management cluster, named
-// after the first free <name>-workload.
+// after the first free <name>-hosted.
 func TestCreateAddsToCurrentCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
@@ -77,7 +77,7 @@ func TestCreateAddsToCurrentCluster(t *testing.T) {
 	for _, c := range env.hypershift.clusters {
 		names = append(names, c.params.Name)
 	}
-	if want := []string{"test-mgmt-workload", "test-mgmt-workload-2"}; !slices.Equal(names, want) {
+	if want := []string{"test-mgmt-hosted", "test-mgmt-hosted-2"}; !slices.Equal(names, want) {
 		t.Errorf("hosted clusters: got %v, want %v", names, want)
 	}
 	if got := env.hypershift.clusters[1].params.ReleaseImage; got != "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64" {
@@ -90,7 +90,7 @@ func TestCreateAddsToCurrentCluster(t *testing.T) {
 func TestCreateAddsToManagementClusterOfCurrentHostedCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
-	env.run(t, "use", "test-mgmt-workload")
+	env.run(t, "use", "test-mgmt-hosted")
 
 	env.run(t, "create", "--hosted-name", "second")
 
@@ -121,13 +121,13 @@ func TestCreateAddsToManagementClusterOfHostedCluster(t *testing.T) {
 			_, _ = env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
 			env.hypershift.createClusterErr = nil
 
-			env.run(t, "create", "--cluster", "test-mgmt-workload")
+			env.run(t, "create", "--cluster", "test-mgmt-hosted")
 
 			if got := len(env.hypershift.clusters); got != 2 {
 				t.Fatalf("expected a second hosted cluster, got %d", got)
 			}
-			if got := env.hypershift.clusters[1].params.Name; got != "test-mgmt-workload-2" {
-				t.Errorf("hosted cluster: got %s, want test-mgmt-workload-2", got)
+			if got := env.hypershift.clusters[1].params.Name; got != "test-mgmt-hosted-2" {
+				t.Errorf("hosted cluster: got %s, want test-mgmt-hosted-2", got)
 			}
 		})
 	}
@@ -192,8 +192,8 @@ func TestCreateAddsOperatorWithHostedCluster(t *testing.T) {
 	if got := len(env.hypershift.installs); got != 1 {
 		t.Errorf("expected the HyperShift operator to be installed, got %d installs", got)
 	}
-	if got := single(t, env.hypershift.clusters).params.Name; got != "test-mgmt-workload" {
-		t.Errorf("hosted cluster: got %s, want test-mgmt-workload", got)
+	if got := single(t, env.hypershift.clusters).params.Name; got != "test-mgmt-hosted" {
+		t.Errorf("hosted cluster: got %s, want test-mgmt-hosted", got)
 	}
 	record := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/cluster.yaml"))
 	if !strings.Contains(record, "hypershiftOperator: true") {
@@ -274,27 +274,27 @@ func TestCreateRejectsTargets(t *testing.T) {
 		},
 		"unknown cluster": {
 			args: []string{"--cluster", "other"},
-			want: "cluster other does not exist, clusters: test-mgmt, test-mgmt-workload",
+			want: "cluster other does not exist, clusters: test-mgmt, test-mgmt-hosted",
 		},
 		"name of a management cluster": {
 			args: []string{"--name", "test-mgmt"},
 			want: "test-mgmt exists, add to it with --cluster test-mgmt or choose another --name",
 		},
 		"name of a hosted cluster": {
-			args: []string{"--name", "test-mgmt-workload"},
-			want: "test-mgmt-workload exists, add to it with --cluster test-mgmt-workload or choose another --name",
+			args: []string{"--name", "test-mgmt-hosted"},
+			want: "test-mgmt-hosted exists, add to it with --cluster test-mgmt-hosted or choose another --name",
 		},
 		"hosted name of a management cluster": {
 			args: []string{"--name", "other", "--hosted-name", "test-mgmt"},
 			want: "test-mgmt exists, choose another --hosted-name",
 		},
 		"hosted name of another management cluster's hosted cluster": {
-			args: []string{"--name", "other", "--hosted-name", "test-mgmt-workload"},
-			want: "test-mgmt-workload exists, choose another --hosted-name",
+			args: []string{"--name", "other", "--hosted-name", "test-mgmt-hosted"},
+			want: "test-mgmt-hosted exists, choose another --hosted-name",
 		},
 		"hosted name of an existing hosted cluster": {
-			args: []string{"--cluster", "test-mgmt", "--hosted-name", "test-mgmt-workload"},
-			want: "test-mgmt-workload exists, choose another --hosted-name",
+			args: []string{"--cluster", "test-mgmt", "--hosted-name", "test-mgmt-hosted"},
+			want: "test-mgmt-hosted exists, choose another --hosted-name",
 		},
 		"hosted name equal to the name": {
 			args: []string{"--name", "other", "--hosted-name", "other"},
@@ -626,10 +626,10 @@ func TestCreateShortensDefaultHostedName(t *testing.T) {
 		t.Fatalf("expected two hosted clusters, got %d", len(env.hypershift.clusters))
 	}
 	first, second := env.hypershift.clusters[0].params.Name, env.hypershift.clusters[1].params.Name
-	if want := strings.Repeat("a", 43) + "-workload"; first != want {
+	if want := strings.Repeat("a", 45) + "-hosted"; first != want {
 		t.Errorf("first hosted cluster: got %s, want %s", first, want)
 	}
-	if want := strings.Repeat("a", 41) + "-workload-2"; second != want {
+	if want := strings.Repeat("a", 43) + "-hosted-2"; second != want {
 		t.Errorf("second hosted cluster: got %s, want %s", second, want)
 	}
 }
@@ -764,8 +764,8 @@ func TestCreateRejectsIncompleteClusters(t *testing.T) {
 		},
 		"hosted cluster": {
 			createClusterErr: errors.New("hypershift create cluster: exit status 1"),
-			args:             []string{"--cluster", "test-mgmt", "--hosted-name", "test-mgmt-workload"},
-			want:             "previous creation of hosted cluster test-mgmt-workload did not complete, destroy it first",
+			args:             []string{"--cluster", "test-mgmt", "--hosted-name", "test-mgmt-hosted"},
+			want:             "previous creation of hosted cluster test-mgmt-hosted did not complete, destroy it first",
 		},
 	}
 	for name, tc := range tests {
@@ -841,7 +841,7 @@ func TestKubeconfigOfManagementClusterWithSeveralHostedClusters(t *testing.T) {
 	if want := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/install/auth/kubeconfig") + "\n"; out != want {
 		t.Errorf("got %q, want %q", out, want)
 	}
-	if want := "select one with --cluster: second, test-mgmt-workload"; !strings.Contains(env.stderr, want) {
+	if want := "select one with --cluster: second, test-mgmt-hosted"; !strings.Contains(env.stderr, want) {
 		t.Errorf("expected stderr to contain %q, got %q", want, env.stderr)
 	}
 }
@@ -853,7 +853,7 @@ func TestImageRequiresSelectedHostedClusterOfSeveral(t *testing.T) {
 
 	_, err := env.runErr(t, "image", "karpenter-operator", "quay.io/test/karpenter-operator:dev")
 
-	if want := "management cluster test-mgmt has several hosted clusters, select one with --cluster: second, test-mgmt-workload"; err == nil || err.Error() != want {
+	if want := "management cluster test-mgmt has several hosted clusters, select one with --cluster: second, test-mgmt-hosted"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %q", err, want)
 	}
 	env.run(t, "image", "karpenter-operator", "--cluster", "second", "quay.io/test/karpenter-operator:dev")
@@ -872,10 +872,10 @@ func TestStatusOfHostedClusterShowsItsManagementCluster(t *testing.T) {
 	if !strings.Contains(out, "Management cluster test-mgmt\n") || !strings.Contains(out, "Hosted cluster second\n") {
 		t.Errorf("expected the management cluster and second, got:\n%s", out)
 	}
-	if strings.Contains(out, "test-mgmt-workload") {
+	if strings.Contains(out, "test-mgmt-hosted") {
 		t.Errorf("expected no other hosted cluster, got:\n%s", out)
 	}
-	if all := env.run(t, "status"); !strings.Contains(all, "Hosted cluster second\n") || !strings.Contains(all, "Hosted cluster test-mgmt-workload\n") {
+	if all := env.run(t, "status"); !strings.Contains(all, "Hosted cluster second\n") || !strings.Contains(all, "Hosted cluster test-mgmt-hosted\n") {
 		t.Errorf("expected the management cluster with both hosted clusters, got:\n%s", all)
 	}
 }
@@ -896,7 +896,7 @@ func TestDestroyManagementClusterWithSeveralHostedClusters(t *testing.T) {
 	for _, call := range env.hypershift.destroys {
 		destroyed = append(destroyed, call.params.Name)
 	}
-	if want := []string{"second", "test-mgmt-workload"}; !slices.Equal(destroyed, want) {
+	if want := []string{"second", "test-mgmt-hosted"}; !slices.Equal(destroyed, want) {
 		t.Errorf("destroyed hosted clusters: got %v, want %v", destroyed, want)
 	}
 	if out := env.run(t, "list"); !strings.Contains(out, "No clusters") {
@@ -915,9 +915,9 @@ func TestDestroyHostedClusterKeepsOtherHostedClusters(t *testing.T) {
 		t.Errorf("destroyed hosted cluster: got %s, want second", got)
 	}
 	want := "" +
-		"  NAME                   PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
-		"* test-mgmt              aws       openshift     management  Installed\n" +
-		"  └─ test-mgmt-workload                                      Installed\n"
+		"  NAME                 PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
+		"* test-mgmt            aws       openshift     management  Installed\n" +
+		"  └─ test-mgmt-hosted                                      Installed\n"
 	if out := env.run(t, "list"); out != want {
 		t.Errorf("list:\ngot:\n%s\nwant:\n%s", out, want)
 	}

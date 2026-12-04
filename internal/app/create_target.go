@@ -339,7 +339,7 @@ func orList(items []string) string {
 }
 
 // resolveHostedName returns the name of a new hosted cluster of the
-// management cluster mgmt, by default the first free <mgmt>-workload with the
+// management cluster mgmt, by default the first free <mgmt>-hosted with the
 // name of the management cluster shortened to fit maxClusterNameLength.
 func resolveHostedName(ctx context.Context, cmd *cli.Command, deps Deps, clusters clusterList, mgmt string) (string, error) {
 	name := defaultHostedName(mgmt, 1)
@@ -360,12 +360,12 @@ func resolveHostedName(ctx context.Context, cmd *cli.Command, deps Deps, cluster
 	return name, nil
 }
 
-// defaultHostedName returns <mgmt>-workload for n = 1 and
-// <mgmt>-workload-<n> for further hosted clusters. It shortens mgmt, without
+// defaultHostedName returns <mgmt>-hosted for n = 1 and
+// <mgmt>-hosted-<n> for further hosted clusters. It shortens mgmt, without
 // a trailing hyphen, so that the name has at most maxClusterNameLength
 // characters.
 func defaultHostedName(mgmt string, n int) string {
-	suffix := "-workload"
+	suffix := "-hosted"
 	if n > 1 {
 		suffix += "-" + strconv.Itoa(n)
 	}

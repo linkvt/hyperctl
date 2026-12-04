@@ -252,7 +252,7 @@ func TestClusterStoreForget(t *testing.T) {
 func TestClusterStoreList(t *testing.T) {
 	store := newClusterStore(xdg.Dirs{Data: t.TempDir()})
 	aws := managementCluster("b-mgmt")
-	for _, c := range []clusterRef{aws, hostedCluster("b-mgmt", "b-workload-2"), hostedCluster("b-mgmt", "b-workload")} {
+	for _, c := range []clusterRef{aws, hostedCluster("b-mgmt", "b-hosted-2"), hostedCluster("b-mgmt", "b-hosted")} {
 		if err := store.begin(c, clusterRecord{Platform: platformAWS, PullSecret: "pull-secret.json", InfraID: "infra"}); err != nil {
 			t.Fatal(err)
 		}
@@ -282,20 +282,20 @@ func TestClusterStoreList(t *testing.T) {
 	want := []entry{
 		{managementCluster("a-new"), "", false},
 		{aws, platformAWS, true},
-		{hostedCluster("b-mgmt", "b-workload"), platformAWS, true},
-		{hostedCluster("b-mgmt", "b-workload-2"), platformAWS, true},
+		{hostedCluster("b-mgmt", "b-hosted"), platformAWS, true},
+		{hostedCluster("b-mgmt", "b-hosted-2"), platformAWS, true},
 		{managementCluster("c-aks"), platformAzure, true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("clusters:\ngot:  %+v\nwant: %+v", got, want)
 	}
-	if c, found := clusters.find("b-workload"); !found || c.clusterRef != hostedCluster("b-mgmt", "b-workload") {
-		t.Errorf("find b-workload: got %+v, %v", c, found)
+	if c, found := clusters.find("b-hosted"); !found || c.clusterRef != hostedCluster("b-mgmt", "b-hosted") {
+		t.Errorf("find b-hosted: got %+v, %v", c, found)
 	}
 	if _, found := clusters.find("missing"); found {
 		t.Error("expected missing not to be found")
 	}
-	if got, want := clusters.hosted("b-mgmt").names(), []string{"b-workload", "b-workload-2"}; !reflect.DeepEqual(got, want) {
+	if got, want := clusters.hosted("b-mgmt").names(), []string{"b-hosted", "b-hosted-2"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("hosted clusters of b-mgmt: got %v, want %v", got, want)
 	}
 }

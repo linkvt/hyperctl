@@ -159,11 +159,11 @@ func TestCreateAzureCreatesHostedCluster(t *testing.T) {
 	env.createAzureClusters(t)
 
 	infraID := env.hostedInfraID(t)
-	hostedDir := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-workload")
+	hostedDir := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-hosted")
 	credentials := filepath.Join(env.home, ".local/share/hyperctl/azure/credentials.json")
 	issuer := "https://testerhyperctloidc.blob.core.windows.net/testerhyperctloidc"
 	wantIAM := hypershift.CreateAzureIAMParams{
-		Name:            "test-mgmt-workload",
+		Name:            "test-mgmt-hosted",
 		InfraID:         infraID,
 		CredentialsFile: credentials,
 		Location:        testAzureLocation,
@@ -175,7 +175,7 @@ func TestCreateAzureCreatesHostedCluster(t *testing.T) {
 		t.Errorf("hypershift create iam:\ngot:  %+v\nwant: %+v", got, wantIAM)
 	}
 	wantInfra := hypershift.CreateAzureInfraParams{
-		Name:                   "test-mgmt-workload",
+		Name:                   "test-mgmt-hosted",
 		InfraID:                infraID,
 		CredentialsFile:        credentials,
 		BaseDomain:             testAzureBaseDomain,
@@ -188,7 +188,7 @@ func TestCreateAzureCreatesHostedCluster(t *testing.T) {
 		t.Errorf("hypershift create infra:\ngot:  %+v\nwant: %+v", got, wantInfra)
 	}
 	wantCluster := hypershift.CreateAzureClusterParams{
-		Name:                 "test-mgmt-workload",
+		Name:                 "test-mgmt-hosted",
 		InfraID:              infraID,
 		CredentialsFile:      credentials,
 		Location:             testAzureLocation,
@@ -218,19 +218,19 @@ func TestCreateAzureAssignsWorkloadIdentityRoles(t *testing.T) {
 	infraID := env.hostedInfraID(t)
 	var workloadAssignments int
 	for _, a := range env.azure.roleAssignments {
-		if strings.HasPrefix(a.principal, "principal-test-mgmt-workload-") {
+		if strings.HasPrefix(a.principal, "principal-test-mgmt-hosted-") {
 			workloadAssignments++
 		}
 	}
 	if workloadAssignments != 22 {
 		t.Errorf("expected 22 workload identity role assignments, got %d: %+v", workloadAssignments, env.azure.roleAssignments)
 	}
-	clusterGroup := testSubscriptionScope + "/resourceGroups/test-mgmt-workload-" + infraID
+	clusterGroup := testSubscriptionScope + "/resourceGroups/test-mgmt-hosted-" + infraID
 	for _, want := range []fakeRoleAssignment{
-		{testBaseZoneScope, roleIngress, "principal-test-mgmt-workload-ingress-" + infraID},
-		{clusterGroup, "9980e02c-c2be-4d73-94e8-173b1dc7cf3c", "principal-test-mgmt-workload-karpenter-" + infraID},
-		{testSubscriptionScope + "/resourceGroups/test-mgmt-workload-vnet-" + infraID, "4d97b98b-1d4f-4787-a291-c67834d212e7", "principal-test-mgmt-workload-karpenter-" + infraID},
-		{testSubscriptionScope + "/resourceGroups/test-mgmt-workload-nsg-" + infraID, roleContributor, "principal-test-mgmt-workload-control-plane-operator-" + infraID},
+		{testBaseZoneScope, roleIngress, "principal-test-mgmt-hosted-ingress-" + infraID},
+		{clusterGroup, "9980e02c-c2be-4d73-94e8-173b1dc7cf3c", "principal-test-mgmt-hosted-karpenter-" + infraID},
+		{testSubscriptionScope + "/resourceGroups/test-mgmt-hosted-vnet-" + infraID, "4d97b98b-1d4f-4787-a291-c67834d212e7", "principal-test-mgmt-hosted-karpenter-" + infraID},
+		{testSubscriptionScope + "/resourceGroups/test-mgmt-hosted-nsg-" + infraID, roleContributor, "principal-test-mgmt-hosted-control-plane-operator-" + infraID},
 	} {
 		if !env.azure.hasRoleAssignment(want.scope, want.role, want.principal) {
 			t.Errorf("missing role assignment %+v", want)
@@ -505,9 +505,9 @@ func TestCreateAzureRefusesIncompleteHostedCluster(t *testing.T) {
 	}
 	env.hypershift.createClusterErr = nil
 
-	_, err := env.runErr(t, "create", "--cluster", "test-mgmt", "--hosted-name", "test-mgmt-workload")
+	_, err := env.runErr(t, "create", "--cluster", "test-mgmt", "--hosted-name", "test-mgmt-hosted")
 
-	if err == nil || !strings.Contains(err.Error(), "previous creation of hosted cluster test-mgmt-workload did not complete") {
+	if err == nil || !strings.Contains(err.Error(), "previous creation of hosted cluster test-mgmt-hosted did not complete") {
 		t.Errorf("expected incomplete creation error, got %v", err)
 	}
 	if got := len(env.hypershift.azureClusters); got != 1 {
@@ -533,12 +533,12 @@ func TestDestroyAzureDestroysHostedAndManagementCluster(t *testing.T) {
 	env.azure.dnsRecords["tester-hyperctl/"+testAzureDNSZone] = []azureaccount.DNSRecord{
 		{Name: "@", Type: "NS"},
 		{Name: "@", Type: "SOA"},
-		{Name: "api-test-mgmt-workload", Type: "A"},
-		{Name: "a-api-test-mgmt-workload-external-dns", Type: "TXT"},
+		{Name: "api-test-mgmt-hosted", Type: "A"},
+		{Name: "a-api-test-mgmt-hosted-external-dns", Type: "TXT"},
 	}
 	env.azure.dnsRecords[baseZone] = append(env.azure.dnsRecords[baseZone],
-		azureaccount.DNSRecord{Name: "*.apps.test-mgmt-workload", Type: "A", Metadata: map[string]string{"kubernetes.io_cluster." + infraID: "owned"}},
-		azureaccount.DNSRecord{Name: "*.apps.test-mgmt-workload", Type: "AAAA", Metadata: map[string]string{"kubernetes.io_cluster.other-infra": "owned"}},
+		azureaccount.DNSRecord{Name: "*.apps.test-mgmt-hosted", Type: "A", Metadata: map[string]string{"kubernetes.io_cluster." + infraID: "owned"}},
+		azureaccount.DNSRecord{Name: "*.apps.test-mgmt-hosted", Type: "AAAA", Metadata: map[string]string{"kubernetes.io_cluster.other-infra": "owned"}},
 		azureaccount.DNSRecord{Name: "*.apps.other", Type: "A", Metadata: map[string]string{"kubernetes.io_cluster." + infraID: "owned"}},
 	)
 
@@ -561,12 +561,12 @@ func TestDestroyAzureDestroysHostedAndManagementCluster(t *testing.T) {
 	for _, r := range env.azure.dnsRecords[baseZone] {
 		baseRecords = append(baseRecords, r.Type+" "+r.Name)
 	}
-	if want := []string{"NS tester-hyperctl", "AAAA *.apps.test-mgmt-workload", "A *.apps.other"}; !slices.Equal(baseRecords, want) {
+	if want := []string{"NS tester-hyperctl", "AAAA *.apps.test-mgmt-hosted", "A *.apps.other"}; !slices.Equal(baseRecords, want) {
 		t.Errorf("base domain zone records: got %v, want %v", baseRecords, want)
 	}
 	// The fake hypershift destroys the workload identities, so the ingress
 	// role assignment is only found and deleted before destroy iam.
-	if env.azure.hasRoleAssignment(testBaseZoneScope, roleIngress, "principal-test-mgmt-workload-ingress-"+infraID) {
+	if env.azure.hasRoleAssignment(testBaseZoneScope, roleIngress, "principal-test-mgmt-hosted-ingress-"+infraID) {
 		t.Error("expected the ingress role assignment on the base domain zone to be deleted")
 	}
 	wantGroups := []string{"test-mgmt-rg", "MC_test-mgmt-rg_test-mgmt_" + testAzureLocation}
@@ -574,7 +574,7 @@ func TestDestroyAzureDestroysHostedAndManagementCluster(t *testing.T) {
 		t.Errorf("deleted resource groups:\ngot:  %v\nwant: %v", env.azure.deletedResourceGroups, wantGroups)
 	}
 	wantIAM := hypershift.DestroyAzureIAMParams{
-		Name:                   "test-mgmt-workload",
+		Name:                   "test-mgmt-hosted",
 		InfraID:                infraID,
 		CredentialsFile:        filepath.Join(env.home, ".local/share/hyperctl/azure/credentials.json"),
 		ResourceGroup:          "tester-hyperctl",
@@ -598,22 +598,22 @@ func TestDestroyAzureKeepsExternalDNSRecordsOfOtherHostedClusters(t *testing.T) 
 	zone := "tester-hyperctl/" + testAzureDNSZone
 	env.azure.dnsRecords[zone] = []azureaccount.DNSRecord{
 		{Name: "@", Type: "NS"},
-		{Name: "api-test-mgmt-workload", Type: "A"},
-		{Name: "api-test-mgmt-workload-external-dns", Type: "TXT"},
-		{Name: "a-api-test-mgmt-workload-external-dns", Type: "TXT"},
-		{Name: "oauth-test-mgmt-workload", Type: "CNAME"},
-		{Name: "cname-oauth-test-mgmt-workload-external-dns", Type: "TXT"},
-		{Name: "konnectivity-test-mgmt-workload", Type: "A"},
-		{Name: "aaaa-konnectivity-test-mgmt-workload-external-dns", Type: "TXT"},
-		{Name: "ignition-test-mgmt-workload", Type: "A"},
-		{Name: "ignition-test-mgmt-workload-external-dns", Type: "TXT"},
+		{Name: "api-test-mgmt-hosted", Type: "A"},
+		{Name: "api-test-mgmt-hosted-external-dns", Type: "TXT"},
+		{Name: "a-api-test-mgmt-hosted-external-dns", Type: "TXT"},
+		{Name: "oauth-test-mgmt-hosted", Type: "CNAME"},
+		{Name: "cname-oauth-test-mgmt-hosted-external-dns", Type: "TXT"},
+		{Name: "konnectivity-test-mgmt-hosted", Type: "A"},
+		{Name: "aaaa-konnectivity-test-mgmt-hosted-external-dns", Type: "TXT"},
+		{Name: "ignition-test-mgmt-hosted", Type: "A"},
+		{Name: "ignition-test-mgmt-hosted-external-dns", Type: "TXT"},
 		{Name: "api-other", Type: "A"},
 		{Name: "a-api-other-external-dns", Type: "TXT"},
-		{Name: "api-test-mgmt-workload-2", Type: "A"},
-		{Name: "a-api-test-mgmt-workload-2-external-dns", Type: "TXT"},
-		// The API host of a hosted cluster test-mgmt-workload-external-dns
-		// has the name of a TXT record of test-mgmt-workload.
-		{Name: "api-test-mgmt-workload-external-dns", Type: "A"},
+		{Name: "api-test-mgmt-hosted-2", Type: "A"},
+		{Name: "a-api-test-mgmt-hosted-2-external-dns", Type: "TXT"},
+		// The API host of a hosted cluster test-mgmt-hosted-external-dns
+		// has the name of a TXT record of test-mgmt-hosted.
+		{Name: "api-test-mgmt-hosted-external-dns", Type: "A"},
 	}
 
 	env.run(t, "destroy", "--yes")
@@ -626,9 +626,9 @@ func TestDestroyAzureKeepsExternalDNSRecordsOfOtherHostedClusters(t *testing.T) 
 		"NS @",
 		"A api-other",
 		"TXT a-api-other-external-dns",
-		"A api-test-mgmt-workload-2",
-		"TXT a-api-test-mgmt-workload-2-external-dns",
-		"A api-test-mgmt-workload-external-dns",
+		"A api-test-mgmt-hosted-2",
+		"TXT a-api-test-mgmt-hosted-2-external-dns",
+		"A api-test-mgmt-hosted-external-dns",
 	}
 	if !slices.Equal(zoneRecords, want) {
 		t.Errorf("External DNS zone records:\ngot:  %v\nwant: %v", zoneRecords, want)
@@ -640,7 +640,7 @@ func TestDestroyAzureHostedWhenManagementClusterIsUnreachable(t *testing.T) {
 	env.createAzureClusters(t)
 	env.cluster.apiDown = true
 
-	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if got := env.hypershift.azureDestroys; len(got) != 0 {
 		t.Errorf("expected no hypershift destroy cluster, got %+v", got)
@@ -660,12 +660,12 @@ func TestDestroyAzureHostedDestroysHostedCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createAzureClusters(t)
 
-	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if got := env.hypershift.azureDestroys; len(got) != 1 {
 		t.Errorf("expected hypershift destroy cluster, got %+v", got)
 	}
-	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-workload"); err == nil {
+	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-hosted"); err == nil {
 		t.Error("expected no hosted cluster after destroy")
 	}
 }
@@ -675,7 +675,7 @@ func TestDestroyAzureHostedStopsWhenDestroyClusterFails(t *testing.T) {
 	env.createAzureClusters(t)
 	env.hypershift.destroyAzureClusterErr = errors.New("hypershift destroy cluster: exit status 1")
 
-	_, err := env.runErr(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	_, err := env.runErr(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if err == nil || !strings.Contains(err.Error(), "hypershift destroy cluster") {
 		t.Errorf("expected the hypershift error, got %v", err)
@@ -683,7 +683,7 @@ func TestDestroyAzureHostedStopsWhenDestroyClusterFails(t *testing.T) {
 	if got := env.hypershift.azureIAMDestroys; len(got) != 0 {
 		t.Errorf("expected the workload identities to be kept, got %+v", got)
 	}
-	if out := env.run(t, "status"); !strings.Contains(out, "test-mgmt-workload") {
+	if out := env.run(t, "status"); !strings.Contains(out, "test-mgmt-hosted") {
 		t.Errorf("expected the hosted cluster to be kept, got:\n%s", out)
 	}
 }
@@ -695,7 +695,7 @@ func TestDestroyAzureHostedWithoutWorkloadIdentitiesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	out := env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if got := env.hypershift.azureIAMDestroys; len(got) != 0 {
 		t.Errorf("expected no hypershift destroy iam, got %+v", got)
@@ -715,7 +715,7 @@ func TestDestroyAzureHostedWithoutClusterRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out := env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	out := env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if !strings.Contains(out, "Creation never started") {
 		t.Errorf("expected nothing to destroy, got:\n%s", out)
@@ -754,7 +754,7 @@ func TestDestroySharedRequiresDestroyedClusters(t *testing.T) {
 
 	_, err := env.runErr(t, "destroy", "shared", "--platform", "azure", "--yes")
 
-	if err == nil || !strings.Contains(err.Error(), "clusters on azure exist, destroy them first: test-mgmt, test-mgmt-workload") {
+	if err == nil || !strings.Contains(err.Error(), "clusters on azure exist, destroy them first: test-mgmt, test-mgmt-hosted") {
 		t.Errorf("expected an error about the management cluster, got %v", err)
 	}
 	if len(env.azure.deletedApplications) != 0 {
@@ -794,14 +794,14 @@ func aksParamsEqual(a, b azureaccount.AKSClusterParams) bool {
 
 // azureHostedDir is the directory of the hosted cluster of createAzureClusters.
 func (e *testEnv) azureHostedDir() string {
-	return filepath.Join(e.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-workload")
+	return filepath.Join(e.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-hosted")
 }
 
 // azureDestroyParams identify the hosted cluster of createAzureClusters.
 func (e *testEnv) azureDestroyParams(t *testing.T) hypershift.DestroyAzureParams {
 	t.Helper()
 	return hypershift.DestroyAzureParams{
-		Name:                 "test-mgmt-workload",
+		Name:                 "test-mgmt-hosted",
 		InfraID:              e.hostedInfraID(t),
 		CredentialsFile:      filepath.Join(e.home, ".local/share/hyperctl/azure/credentials.json"),
 		Location:             testAzureLocation,

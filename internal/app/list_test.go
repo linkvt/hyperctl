@@ -15,9 +15,9 @@ func TestList(t *testing.T) {
 	out := env.run(t, "list")
 
 	want := "" +
-		"  NAME                   PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
-		"* test-mgmt              aws       openshift     management  Installed\n" +
-		"  └─ test-mgmt-workload                                      Installed\n"
+		"  NAME                 PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
+		"* test-mgmt            aws       openshift     management  Installed\n" +
+		"  └─ test-mgmt-hosted                                      Installed\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
@@ -31,10 +31,10 @@ func TestListShowsDistributions(t *testing.T) {
 	out := env.run(t, "list")
 
 	want := "" +
-		"  NAME                   PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
-		"* test-eks               aws       eks           standalone  Installed\n" +
-		"  test-mgmt              azure     aks           management  Installed\n" +
-		"  └─ test-mgmt-workload                                      Installed\n"
+		"  NAME                 PLATFORM  DISTRIBUTION  SETUP       PHASE\n" +
+		"* test-eks             aws       eks           standalone  Installed\n" +
+		"  test-mgmt            azure     aks           management  Installed\n" +
+		"  └─ test-mgmt-hosted                                      Installed\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}

@@ -10,7 +10,7 @@ import (
 // HostedControlPlane of testControlPlane.
 const providerImageAnnotation = "autoscaling.openshift.io/karpenter-image"
 
-var testControlPlane = fakeObject{kind: "hostedcontrolplane", namespace: "clusters-test-mgmt-workload", name: "test-mgmt-workload"}
+var testControlPlane = fakeObject{kind: "hostedcontrolplane", namespace: "clusters-test-mgmt-hosted", name: "test-mgmt-hosted"}
 
 func TestImageSetsOverride(t *testing.T) {
 	tests := map[string]struct {
@@ -92,12 +92,12 @@ func TestImageRestartsPodsForUnchangedImage(t *testing.T) {
 		"karpenter operator": {
 			component: "karpenter-operator",
 			image:     "quay.io/test/karpenter-operator:latest",
-			want:      fakePods{namespace: "clusters-test-mgmt-workload", selector: "app=karpenter-operator"},
+			want:      fakePods{namespace: "clusters-test-mgmt-hosted", selector: "app=karpenter-operator"},
 		},
 		"karpenter provider": {
 			component: "karpenter-provider",
 			image:     "quay.io/test/karpenter-aws:dev",
-			want:      fakePods{namespace: "clusters-test-mgmt-workload", selector: "app=karpenter"},
+			want:      fakePods{namespace: "clusters-test-mgmt-hosted", selector: "app=karpenter"},
 		},
 	}
 	for name, tc := range tests {

@@ -10,10 +10,10 @@ func TestUseSetsCurrentCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 
-	env.run(t, "use", "test-mgmt-workload")
+	env.run(t, "use", "test-mgmt-hosted")
 
-	if got := env.currentCluster(t); got != "test-mgmt-workload" {
-		t.Errorf("current cluster: got %q, want test-mgmt-workload", got)
+	if got := env.currentCluster(t); got != "test-mgmt-hosted" {
+		t.Errorf("current cluster: got %q, want test-mgmt-hosted", got)
 	}
 }
 
@@ -23,7 +23,7 @@ func TestUseRejectsUnknownCluster(t *testing.T) {
 
 	_, err := env.runErr(t, "use", "missing")
 
-	if want := "cluster missing does not exist, clusters: test-mgmt, test-mgmt-workload"; err == nil || err.Error() != want {
+	if want := "cluster missing does not exist, clusters: test-mgmt, test-mgmt-hosted"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %q", err, want)
 	}
 	if got := env.currentCluster(t); got != "test-mgmt" {

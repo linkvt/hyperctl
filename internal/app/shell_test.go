@@ -27,7 +27,7 @@ func TestShellRunsUserShell(t *testing.T) {
 	}
 	if got, want := env.stderr, ""+
 		"  Spawning a shell with KUBECONFIG set, leave with exit or Ctrl-D\n"+
-		"    test-mgmt-workload (hosted, current), test-mgmt (management)\n"; got != want {
+		"    test-mgmt-hosted (hosted, current), test-mgmt (management)\n"; got != want {
 		t.Errorf("info: got %q, want %q", got, want)
 	}
 }
