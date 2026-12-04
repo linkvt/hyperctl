@@ -127,7 +127,7 @@ func TestCreateUsesDefaultsForMissingValues(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(env.images.creates[0].installConfig), &installConfig); err != nil {
 		t.Fatalf("parsing install-config: %v", err)
 	}
-	if installConfig.Metadata.Name != "tester-karpenter" {
+	if installConfig.Metadata.Name != "tester-ocp" {
 		t.Errorf("metadata.name: got %q", installConfig.Metadata.Name)
 	}
 	if installConfig.BaseDomain != "autoscaling-dev.devcluster.openshift.com" {

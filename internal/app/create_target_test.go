@@ -213,8 +213,53 @@ func TestCreateWithoutInstalledCurrentClusterCreatesNewCluster(t *testing.T) {
 
 	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone", "--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret)
 
-	if got := env.currentCluster(t); got != "tester-karpenter" {
-		t.Errorf("current cluster: got %q, want tester-karpenter", got)
+	if got := env.currentCluster(t); got != "tester-ocp" {
+		t.Errorf("current cluster: got %q, want tester-ocp", got)
+	}
+}
+
+// TestCreateDefaultsNameToPlatformAndDistribution expects the default name of
+// a new cluster to name its distribution and, while no distribution runs on
+// several platforms, no platform, so that a cluster on another platform keeps
+// its default name.
+func TestCreateDefaultsNameToPlatformAndDistribution(t *testing.T) {
+	tests := map[string]struct {
+		args []string
+		want string
+	}{
+		"openshift": {args: []string{"--platform", "aws", "--region", "eu-central-1"}, want: "tester-ocp"},
+		"eks":       {args: []string{"--region", "eu-central-1"}, want: "tester-eks"},
+		"aks":       {want: "tester-aks"},
+	}
+	for distribution, tc := range tests {
+		t.Run(distribution, func(t *testing.T) {
+			env := newTestEnv(t)
+
+			env.run(t, append([]string{"create", "--distribution", distribution, "--release", "5.1.0-ec.0", "--pull-secret", env.pullSecret}, tc.args...)...)
+
+			if got := env.currentCluster(t); got != tc.want {
+				t.Errorf("current cluster: got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCreateFailsForTakenDefaultNameWithoutPrompt expects a run that cannot
+// prompt to fail for a taken default name instead of numbering it, so that a
+// repeated create --yes does not create a further management cluster.
+func TestCreateFailsForTakenDefaultNameWithoutPrompt(t *testing.T) {
+	env := newTestEnv(t)
+	args := []string{"create", "--yes", "--distribution", "openshift", "--platform", "aws", "--setup", "standalone",
+		"--release", "5.1.0-ec.0", "--region", "eu-central-1", "--pull-secret", env.pullSecret}
+	env.run(t, args...)
+	// Drop the current cluster, so that the next run creates one instead of
+	// adding to it.
+	writeFile(t, filepath.Join(env.home, ".local/state/hyperctl/state.yaml"), "lastRelease: 5.1.0-ec.0\nsetup: standalone\n", 0o600)
+
+	_, err := env.runErr(t, args...)
+
+	if want := "tester-ocp exists, add to it with --cluster tester-ocp or choose another --name"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
 	}
 }
 
@@ -545,7 +590,7 @@ func TestCreateRejectsInvalidNames(t *testing.T) {
 		},
 		"default name of a user with uppercase": {
 			user: "Tester",
-			want: `--name "Tester-karpenter": ` + invalidCharacters("Tester-karpenter"),
+			want: `--name "Tester-ocp": ` + invalidCharacters("Tester-ocp"),
 		},
 	}
 	for name, tc := range tests {

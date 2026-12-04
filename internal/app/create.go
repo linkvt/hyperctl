@@ -44,7 +44,7 @@ func createCommand(deps Deps) *cli.Command {
 			&cli.StringFlag{Name: "region", Usage: "AWS region or Azure location, e.g. westus3 or germanywestcentral (default: last used, AWS profile region or " + defaultAzureLocation + ")"},
 			&cli.StringFlag{Name: "base-domain", Usage: "Base domain with a public DNS zone (default: " + defaultBaseDomain + ", on Azure " + defaultAzureBaseDomain + ")"},
 			&cli.StringFlag{Name: "cluster", Usage: "Existing cluster to add the HyperShift operator and a hosted cluster to (default: the current cluster unless --name is set)"},
-			&cli.StringFlag{Name: "name", Usage: "Name of a new standalone or management cluster, lowercase letters, digits and hyphens, at most 52 characters (default: $USER-karpenter)"},
+			&cli.StringFlag{Name: "name", Usage: "Name of a new standalone or management cluster, lowercase letters, digits and hyphens, at most 52 characters (default: $USER-<distribution>, e.g. $USER-ocp, $USER-eks or $USER-aks, with the platform once the distribution runs on more than one)"},
 			&cli.StringFlag{Name: "pull-secret", Usage: "Path to the pull secret file (default: ~/.openshift/pull-secret-latest.json)"},
 			&cli.StringFlag{Name: "ssh-key", Usage: "Path to an SSH public key for node access (optional)"},
 			&cli.BoolFlag{Name: "yes", Usage: "Do not ask anything: use the defaults for values not given as flags, skip the confirmation and delete DNS leftovers of previous clusters"},

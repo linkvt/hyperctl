@@ -209,7 +209,10 @@ func resolveNewTarget(ctx context.Context, cmd *cli.Command, deps Deps, clusters
 	}
 	name := ""
 	if user := os.Getenv("USER"); user != "" {
-		name = user + "-karpenter"
+		name = pd.defaultClusterName(user, platformDistributions)
+		if prompts(cmd, deps) {
+			name = firstFreeName(clusters, name)
+		}
 	}
 	name, err = resolveNewName(ctx, cmd, deps, clusters, "name", s.clusterTitle()+" name", managementCluster, name)
 	if err != nil {
@@ -221,6 +224,21 @@ func resolveNewTarget(ctx context.Context, cmd *cli.Command, deps Deps, clusters
 	}
 	t.hostedName, err = resolveHostedName(ctx, cmd, deps, clusters, name)
 	return t, err
+}
+
+// firstFreeName returns base unless a cluster uses it, and the first free of
+// base-2, base-3, ... otherwise, so that a prompt offers a name to a user who
+// creates a further cluster of the same platform and distribution.
+func firstFreeName(clusters clusterList, base string) string {
+	for n := 1; ; n++ {
+		name := base
+		if n > 1 {
+			name += "-" + strconv.Itoa(n)
+		}
+		if _, found := clusters.find(name); !found {
+			return name
+		}
+	}
 }
 
 // resolvePlatformDistribution returns the platform and distribution of new
