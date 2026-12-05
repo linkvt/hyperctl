@@ -27,7 +27,7 @@ func TestCreateReportsProgress(t *testing.T) {
 		"  [hypershift] fake install output\n",
 		"✓ Installed the HyperShift operator",
 		"  [hypershift] fake create output\n",
-		"✓ Created hosted cluster test-mgmt-workload",
+		"✓ Created hosted cluster test-mgmt-hosted",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected %q in output:\n%s", want, out)

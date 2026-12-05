@@ -37,6 +37,26 @@ func (d platformDistribution) String() string {
 	return d.platform + "/" + d.distribution
 }
 
+// defaultClusterName returns the default name of a new cluster of the
+// combination: <user>-<distribution>, with the platform when the distribution
+// runs on more than one platform of combinations and no longer identifies the
+// cluster on its own.
+func (d platformDistribution) defaultClusterName(user string, combinations []platformDistribution) string {
+	name := user + "-" + d.shortName()
+	for _, other := range combinations {
+		if other.distribution == d.distribution && other.platform != d.platform {
+			return name + "-" + d.platform
+		}
+	}
+	return name
+}
+
+// shortName is the distribution in cluster names.
+func (d platformDistribution) shortName() string {
+	distributions := map[string]string{distributionOpenShift: "ocp", distributionEKS: "eks", distributionAKS: "aks"}
+	return distributions[d.distribution]
+}
+
 // platform returns the platform of a cluster. Records of earlier versions
 // lack the field and have the platform those versions created clusters on:
 // AWS.

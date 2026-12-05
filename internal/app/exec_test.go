@@ -36,7 +36,7 @@ func TestExecPassesArgumentsVerbatim(t *testing.T) {
 		want []string
 	}{
 		"flags of the command": {
-			args: []string{"--cluster", "test-mgmt-workload", "--", "oc", "get", "pods", "-o", "wide"},
+			args: []string{"--cluster", "test-mgmt-hosted", "--", "oc", "get", "pods", "-o", "wide"},
 			want: []string{"get", "pods", "-o", "wide"},
 		},
 		"without the separator": {
@@ -135,7 +135,7 @@ func TestExecSelectsCluster(t *testing.T) {
 	}{
 		"current cluster":    {},
 		"management cluster": {args: []string{"--cluster", "test-mgmt"}},
-		"hosted cluster":     {args: []string{"--cluster", "test-mgmt-workload"}},
+		"hosted cluster":     {args: []string{"--cluster", "test-mgmt-hosted"}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

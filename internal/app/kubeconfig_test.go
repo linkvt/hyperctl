@@ -20,7 +20,7 @@ func TestKubeconfigPrintsKubeconfigPaths(t *testing.T) {
 			wantServers: []string{"https://api.hosted.fake:6443", "https://api.mgmt.fake:6443"},
 		},
 		"hosted cluster, hosted first": {
-			args:        []string{"kubeconfig", "--cluster", "test-mgmt-workload"},
+			args:        []string{"kubeconfig", "--cluster", "test-mgmt-hosted"},
 			wantServers: []string{"https://api.hosted.fake:6443", "https://api.mgmt.fake:6443"},
 		},
 	}
@@ -64,7 +64,7 @@ func TestKubeconfigNamesEntriesAfterClusters(t *testing.T) {
 	// Running it again keeps the names.
 	env.run(t, "kubeconfig")
 
-	for i, name := range []string{"test-mgmt-workload", "test-mgmt"} {
+	for i, name := range []string{"test-mgmt-hosted", "test-mgmt"} {
 		kubeconfig := readKubeconfig(t, paths[i])
 		want := kubeconfigNames{
 			cluster: name, context: name, contextCluster: name,
@@ -112,7 +112,7 @@ func TestKubeconfigDuringHostedInstallation(t *testing.T) {
 		wantError   string
 	}{
 		"hosted cluster before installation finishes, hosted first": {
-			cluster: "test-mgmt-workload", published: true,
+			cluster: "test-mgmt-hosted", published: true,
 			wantServers: []string{"https://api.hosted.fake:6443", "https://api.mgmt.fake:6443"},
 		},
 		"management cluster before installation finishes, hosted first": {
@@ -123,13 +123,13 @@ func TestKubeconfigDuringHostedInstallation(t *testing.T) {
 			wantServers: []string{"https://api.mgmt.fake:6443"},
 		},
 		"hosted cluster before kubeconfig is published": {
-			cluster: "test-mgmt-workload", wantError: "hosted kubeconfig not available yet",
+			cluster: "test-mgmt-hosted", wantError: "hosted kubeconfig not available yet",
 		},
 		"management cluster surfaces authorization failure": {
 			lookupError: "Forbidden: cannot get hostedclusters", wantError: "Forbidden",
 		},
 		"hosted cluster surfaces network failure": {
-			cluster: "test-mgmt-workload", lookupError: "connection refused", wantError: "connection refused",
+			cluster: "test-mgmt-hosted", lookupError: "connection refused", wantError: "connection refused",
 		},
 	}
 	for name, tc := range tests {
@@ -139,7 +139,7 @@ func TestKubeconfigDuringHostedInstallation(t *testing.T) {
 			recordPath := filepath.Join(dir, "cluster.yaml")
 			record := readFile(t, recordPath)
 			if tc.published {
-				env.cluster.hostedClusters["test-mgmt-workload"].kubeconfig = []byte(testHostedKubeconfig)
+				env.cluster.hostedClusters["test-mgmt-hosted"].kubeconfig = []byte(testHostedKubeconfig)
 			}
 			if tc.lookupError != "" {
 				env.cluster.hostedKubeconfigErr = errors.New(tc.lookupError)
@@ -189,7 +189,7 @@ func TestKubeconfigDuringHostedInstallation(t *testing.T) {
 			if info.Mode().Perm() != 0o600 {
 				t.Errorf("permissions: got %o, want 600", info.Mode().Perm())
 			}
-			if got := readKubeconfig(t, path); got.CurrentContext != "test-mgmt-workload" || got.Users[0].Name != "test-mgmt-workload-admin" {
+			if got := readKubeconfig(t, path); got.CurrentContext != "test-mgmt-hosted" || got.Users[0].Name != "test-mgmt-hosted-admin" {
 				t.Error("hosted kubeconfig entries were not named after the cluster")
 			}
 			if lookups := env.cluster.hostedKubeconfigLookups; lookups != 1 {
@@ -212,7 +212,7 @@ func TestKubeconfigCachedFilesWorkOffline(t *testing.T) {
 	env.cluster.hostedKubeconfigErr = errors.New("connection refused")
 
 	env.run(t, "kubeconfig")
-	env.run(t, "kubeconfig", "--cluster", "test-mgmt-workload")
+	env.run(t, "kubeconfig", "--cluster", "test-mgmt-hosted")
 	env.run(t, "kubeconfig", "--cluster", "test-mgmt")
 
 	if lookups := env.cluster.hostedKubeconfigLookups; lookups != 0 {
@@ -260,7 +260,7 @@ func (e *testEnv) startHostedInstallation(t *testing.T) string {
 	); err == nil {
 		t.Fatal("expected incomplete hosted installation")
 	}
-	return filepath.Join(e.home, ".local", "share", "hyperctl", "clusters", "test-mgmt", "hosted", "test-mgmt-workload")
+	return filepath.Join(e.home, ".local", "share", "hyperctl", "clusters", "test-mgmt", "hosted", "test-mgmt-hosted")
 }
 
 func readKubeconfig(t *testing.T, path string) kubeconfigFile {

@@ -77,7 +77,7 @@ A standalone AKS or EKS cluster has no recorded base domain and pull secret yet.
 
 ```sh
 # Everything from flags, ask nothing
-hyperctl create --yes --distribution openshift --platform aws --setup hosted --release 5.1.0-ec.0 --name "$USER-karpenter" --region eu-central-1
+hyperctl create --yes --distribution openshift --platform aws --setup hosted --release 5.1.0-ec.0 --name "$USER-ocp" --region eu-central-1
 
 # Management cluster without a hosted cluster
 hyperctl create --distribution openshift --platform aws --setup management --name "$USER-mgmt" --release 5.1.0-ec.0
@@ -147,8 +147,8 @@ To set `KUBECONFIG` yourself instead, print the paths:
 
 ```sh
 export KUBECONFIG=$(hyperctl kubeconfig)
-oc get nodes                                          # the hosted cluster
-oc --context "$USER-karpenter" get hostedclusters -A  # the management cluster
+oc get nodes                                # the hosted cluster
+oc --context <name> get hostedclusters -A   # the management cluster, see hyperctl list
 ```
 
 `kubeconfig` prints kubeconfig paths separated by `:`, ready for `KUBECONFIG`:

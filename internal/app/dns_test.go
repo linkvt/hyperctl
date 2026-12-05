@@ -8,7 +8,7 @@ import (
 func TestCreateDeletesDNSLeftoversOfUntrackedClusters(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.dns["test-mgmt"] = []string{"A api.test-mgmt.example.com."}
-	env.aws.dns["test-mgmt-workload"] = []string{"private zone test-mgmt-workload.hypershift.local."}
+	env.aws.dns["test-mgmt-hosted"] = []string{"private zone test-mgmt-hosted.hypershift.local."}
 	env.aws.dns["unrelated"] = []string{"A api.unrelated.example.com."}
 
 	env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
@@ -20,7 +20,7 @@ func TestCreateDeletesDNSLeftoversOfUntrackedClusters(t *testing.T) {
 		"--yes",
 	)
 
-	for _, name := range []string{"test-mgmt", "test-mgmt-workload"} {
+	for _, name := range []string{"test-mgmt", "test-mgmt-hosted"} {
 		if entries := env.aws.dns[name]; len(entries) != 0 {
 			t.Errorf("expected DNS leftovers of %s to be deleted, got %v", name, entries)
 		}
@@ -54,11 +54,11 @@ func TestCreateKeepsDNSOfTrackedClusters(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 	env.aws.dns["test-mgmt"] = []string{"A api.test-mgmt.example.com."}
-	env.aws.dns["test-mgmt-workload"] = []string{"private zone test-mgmt-workload.hypershift.local."}
+	env.aws.dns["test-mgmt-hosted"] = []string{"private zone test-mgmt-hosted.hypershift.local."}
 
 	env.run(t, "create", "--yes")
 
-	if len(env.aws.dns["test-mgmt"]) != 1 || len(env.aws.dns["test-mgmt-workload"]) != 1 {
+	if len(env.aws.dns["test-mgmt"]) != 1 || len(env.aws.dns["test-mgmt-hosted"]) != 1 {
 		t.Errorf("expected DNS entries of tracked clusters to be kept, got %v", env.aws.dns)
 	}
 }
@@ -67,11 +67,11 @@ func TestDestroyDeletesDNSLeftovers(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 	env.aws.dns["test-mgmt"] = []string{"A api.test-mgmt.example.com."}
-	env.aws.dns["test-mgmt-workload"] = []string{"private zone test-mgmt-workload.hypershift.local."}
+	env.aws.dns["test-mgmt-hosted"] = []string{"private zone test-mgmt-hosted.hypershift.local."}
 
 	env.run(t, "destroy", "--yes")
 
-	for _, name := range []string{"test-mgmt", "test-mgmt-workload"} {
+	for _, name := range []string{"test-mgmt", "test-mgmt-hosted"} {
 		if entries := env.aws.dns[name]; len(entries) != 0 {
 			t.Errorf("expected DNS leftovers of %s to be deleted, got %v", name, entries)
 		}

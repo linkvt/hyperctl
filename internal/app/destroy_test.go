@@ -19,11 +19,11 @@ func TestDestroyHostedDestroysOnlyHostedCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
 
-	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	call := single(t, env.hypershift.destroys)
 	want := hypershift.DestroyClusterParams{
-		Name:       "test-mgmt-workload",
+		Name:       "test-mgmt-hosted",
 		InfraID:    env.hostedInfraID(t),
 		Region:     "eu-central-1",
 		BaseDomain: "example.com",
@@ -34,7 +34,7 @@ func TestDestroyHostedDestroysOnlyHostedCluster(t *testing.T) {
 	if want := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/install/auth/kubeconfig"); call.kubeconfig != want {
 		t.Errorf("hypershift KUBECONFIG: got %q, want %q", call.kubeconfig, want)
 	}
-	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-workload"); err == nil {
+	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-hosted"); err == nil {
 		t.Error("expected no hosted cluster after destroy")
 	}
 	env.run(t, "kubeconfig", "--cluster", "test-mgmt")
@@ -51,7 +51,7 @@ func TestDestroyDoesNotSaveHypershiftFromFlag(t *testing.T) {
 	env.hypershift.binaries = append(env.hypershift.binaries, path)
 	env.createClusters(t)
 
-	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes", "--hypershift", path)
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes", "--hypershift", path)
 
 	if got := single(t, env.hypershift.destroys).path; got != path {
 		t.Errorf("hypershift binary of destroy: got %s, want %s", got, path)
@@ -68,13 +68,13 @@ func TestDestroyHostedDestroysInfraWhenManagementClusterIsUnreachable(t *testing
 	infraID := env.hostedInfraID(t)
 	env.cluster.apiDown = true
 
-	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if calls := env.hypershift.destroys; len(calls) != 0 {
 		t.Errorf("expected no hypershift destroy cluster, got %+v", calls)
 	}
 	want := hypershift.DestroyClusterParams{
-		Name:       "test-mgmt-workload",
+		Name:       "test-mgmt-hosted",
 		InfraID:    infraID,
 		Region:     "eu-central-1",
 		BaseDomain: "example.com",
@@ -82,7 +82,7 @@ func TestDestroyHostedDestroysInfraWhenManagementClusterIsUnreachable(t *testing
 	if calls := env.hypershift.infraDestroys; len(calls) != 1 || calls[0].params != want {
 		t.Errorf("hypershift destroy infra:\ngot:  %+v\nwant: %+v", calls, want)
 	}
-	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-workload"); err == nil {
+	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-hosted"); err == nil {
 		t.Error("expected no hosted cluster after destroy")
 	}
 }
@@ -119,7 +119,7 @@ func TestDestroyDestroysHostedAndManagementCluster(t *testing.T) {
 func TestDestroyCurrentHostedClusterKeepsManagementCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
-	env.run(t, "use", "test-mgmt-workload")
+	env.run(t, "use", "test-mgmt-hosted")
 
 	env.run(t, "destroy", "--yes")
 
@@ -243,11 +243,11 @@ func TestDestroySkipsHostedClusterWithoutRecord(t *testing.T) {
 		"--pull-secret", env.pullSecret,
 	)
 	// Create stopped between tracking the hosted cluster and recording it.
-	if err := os.Remove(filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-workload/cluster.yaml")); err != nil {
+	if err := os.Remove(filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-hosted/cluster.yaml")); err != nil {
 		t.Fatal(err)
 	}
 
-	out := env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	out := env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	if !strings.Contains(out, "Creation never started") {
 		t.Errorf("expected nothing to destroy, got:\n%s", out)
@@ -291,7 +291,7 @@ func TestDestroyClustersRecordedByEarlierVersions(t *testing.T) {
 func TestCreateAfterDestroyHostedReusesManagementClusterSettings(t *testing.T) {
 	env := newTestEnv(t)
 	env.createClusters(t)
-	env.run(t, "destroy", "--cluster", "test-mgmt-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
 
 	env.run(t, "create")
 

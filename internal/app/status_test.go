@@ -27,9 +27,9 @@ func TestStatus(t *testing.T) {
 				`(?m)^  HyperShift:\s+installed$`,
 				`(?m)^  API:\s+reachable$`,
 				`(?m)^  Kubeconfig:\s+\S+/clusters/test-mgmt/install/auth/kubeconfig$`,
-				`(?m)^Hosted cluster test-mgmt-workload$`,
+				`(?m)^Hosted cluster test-mgmt-hosted$`,
 				`(?m)^  Available:\s+True$`,
-				`(?m)^  Kubeconfig:\s+\S+/clusters/test-mgmt/hosted/test-mgmt-workload/kubeconfig$`,
+				`(?m)^  Kubeconfig:\s+\S+/clusters/test-mgmt/hosted/test-mgmt-hosted/kubeconfig$`,
 			},
 		},
 		"unavailable hosted cluster": {
@@ -51,7 +51,7 @@ func TestStatus(t *testing.T) {
 			if tc.apiDown {
 				env.cluster.apiDown = true
 			}
-			env.cluster.hostedClusters["test-mgmt-workload"].available = tc.hostedAvailable
+			env.cluster.hostedClusters["test-mgmt-hosted"].available = tc.hostedAvailable
 
 			out := env.run(t, "status")
 
@@ -256,7 +256,7 @@ func TestStatusShowsHostedOnlyCleanupForIncompleteHostedInstallation(t *testing.
 	}
 
 	out := env.run(t, "status")
-	want := `(?m)^  Note:\s+unless hyperctl create is still running, the installation failed, destroy it with: hyperctl destroy --cluster test-mgmt-workload$`
+	want := `(?m)^  Note:\s+unless hyperctl create is still running, the installation failed, destroy it with: hyperctl destroy --cluster test-mgmt-hosted$`
 	if !regexp.MustCompile(want).MatchString(out) {
 		t.Errorf("expected output to match %s, got:\n%s", want, out)
 	}

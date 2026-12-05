@@ -127,7 +127,7 @@ func TestCreateUsesDefaultsForMissingValues(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(env.images.creates[0].installConfig), &installConfig); err != nil {
 		t.Fatalf("parsing install-config: %v", err)
 	}
-	if installConfig.Metadata.Name != "tester-karpenter" {
+	if installConfig.Metadata.Name != "tester-ocp" {
 		t.Errorf("metadata.name: got %q", installConfig.Metadata.Name)
 	}
 	if installConfig.BaseDomain != "autoscaling-dev.devcluster.openshift.com" {
@@ -469,7 +469,7 @@ func TestCreateEmbeddedKarpenterOperator(t *testing.T) {
 
 func TestCreateSetupManagementSkipsHostedCluster(t *testing.T) {
 	env := newTestEnv(t)
-	env.aws.dns["test-mgmt-workload"] = []string{"api.test-mgmt-workload.example.com"}
+	env.aws.dns["test-mgmt-hosted"] = []string{"api.test-mgmt-hosted.example.com"}
 
 	output := env.run(t, "create", "--distribution", "openshift", "--platform", "aws",
 		"--setup", "management",
@@ -484,7 +484,7 @@ func TestCreateSetupManagementSkipsHostedCluster(t *testing.T) {
 	if installs != 1 || hostedCreates != 0 {
 		t.Errorf("expected one operator install and no hosted cluster creation, got %d installs and %d hosted creates", installs, hostedCreates)
 	}
-	if got := env.aws.dns["test-mgmt-workload"]; len(got) != 1 {
+	if got := env.aws.dns["test-mgmt-hosted"]; len(got) != 1 {
 		t.Errorf("hosted cluster DNS leftovers should remain untouched, got %v", got)
 	}
 
@@ -624,7 +624,7 @@ func TestCreateRecordsDistributionOfManagementCluster(t *testing.T) {
 	if !strings.Contains(mgmt, "distribution: openshift") {
 		t.Errorf("expected the management cluster record to note the distribution, got:\n%s", mgmt)
 	}
-	hosted := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-workload/cluster.yaml"))
+	hosted := readFile(t, filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-hosted/cluster.yaml"))
 	if strings.Contains(hosted, "distribution:") {
 		t.Errorf("expected the hosted cluster record to have no distribution, got:\n%s", hosted)
 	}
@@ -699,12 +699,12 @@ func TestCreateCreatesHostedClusterWithAutoNode(t *testing.T) {
 
 	call := single(t, env.hypershift.clusters)
 	params := call.params
-	if !regexp.MustCompile(`^test-mgmt-workload-[a-z0-9]{5}$`).MatchString(params.InfraID) {
+	if !regexp.MustCompile(`^test-mgmt-hosted-[a-z0-9]{5}$`).MatchString(params.InfraID) {
 		t.Errorf("infra ID: got %q", params.InfraID)
 	}
 	params.InfraID = ""
 	want := hypershift.CreateClusterParams{
-		Name:         "test-mgmt-workload",
+		Name:         "test-mgmt-hosted",
 		Region:       "eu-central-1",
 		BaseDomain:   "example.com",
 		PullSecret:   env.pullSecret,
@@ -961,8 +961,8 @@ func TestCreateSecondManagementCluster(t *testing.T) {
 	if want := []string{"test-mgmt", "other-mgmt"}; !slices.Equal(installDirs, want) {
 		t.Errorf("installed clusters: got %v, want %v", installDirs, want)
 	}
-	if got := env.hypershift.clusters[1].params.Name; got != "other-mgmt-workload" {
-		t.Errorf("hosted cluster of other-mgmt: got %s, want other-mgmt-workload", got)
+	if got := env.hypershift.clusters[1].params.Name; got != "other-mgmt-hosted" {
+		t.Errorf("hosted cluster of other-mgmt: got %s, want other-mgmt-hosted", got)
 	}
 	if got := env.currentCluster(t); got != "other-mgmt" {
 		t.Errorf("current cluster: got %q, want other-mgmt", got)

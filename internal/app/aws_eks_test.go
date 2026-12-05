@@ -487,13 +487,13 @@ func TestCreateEKSCreatesHostedCluster(t *testing.T) {
 
 	hosted := single(t, env.hypershift.clusters)
 	params := hosted.params
-	if !regexp.MustCompile(`^test-eks-workload-[a-z0-9]{5}$`).MatchString(params.InfraID) {
+	if !regexp.MustCompile(`^test-eks-hosted-[a-z0-9]{5}$`).MatchString(params.InfraID) {
 		t.Errorf("infra ID: got %q", params.InfraID)
 	}
 	infraID := params.InfraID
 	params.InfraID = ""
 	wantHosted := hypershift.CreateClusterParams{
-		Name:              "test-eks-workload",
+		Name:              "test-eks-hosted",
 		Region:            testEKSRegion,
 		BaseDomain:        "example.com",
 		PullSecret:        env.pullSecret,
@@ -522,7 +522,7 @@ func TestCreateEKSCreatesHostedCluster(t *testing.T) {
 			t.Errorf("management cluster record %s: got %v, want %v", key, got, want)
 		}
 	}
-	hostedRecord := env.readRecord(t, "test-eks/hosted/test-eks-workload")
+	hostedRecord := env.readRecord(t, "test-eks/hosted/test-eks-hosted")
 	for key, want := range map[string]any{
 		"platform":   "aws",
 		"phase":      "Installed",
@@ -620,7 +620,7 @@ func TestCreateEKSAddsOperatorToStandaloneClusterRequiresBaseDomain(t *testing.T
 func TestCreateEKSHostedClusterTakesReleaseOfManagementCluster(t *testing.T) {
 	env := newTestEnv(t)
 	env.run(t, "create", "--distribution", "eks", "--setup", "hosted", "--name", "test-eks",
-		"--hosted-name", "test-eks-workload", "--region", testEKSRegion,
+		"--hosted-name", "test-eks-hosted", "--region", testEKSRegion,
 		"--release", "5.1.0-ec.0", "--base-domain", "example.com", "--pull-secret", env.pullSecret)
 	if got := env.readRecord(t, "test-eks")["release"]; got != "5.1.0-ec.0" {
 		t.Errorf("release in the record: got %v, want 5.1.0-ec.0", got)
@@ -658,7 +658,7 @@ func TestCreateEKSAddsSecondHostedCluster(t *testing.T) {
 		t.Fatalf("expected a second hosted cluster, got %+v", env.hypershift.clusters)
 	}
 	second := env.hypershift.clusters[1].params
-	if second.Name != "test-eks-workload-2" || second.ExternalDNSDomain != "test-eks.example.com" || second.BaseDomain != "example.com" || second.PullSecret != env.pullSecret {
+	if second.Name != "test-eks-hosted-2" || second.ExternalDNSDomain != "test-eks.example.com" || second.BaseDomain != "example.com" || second.PullSecret != env.pullSecret {
 		t.Errorf("second hosted cluster: %+v", second)
 	}
 	if !reflect.DeepEqual(second.Annotations, env.hypershift.clusters[0].params.Annotations) {
@@ -683,7 +683,7 @@ func TestCreateEKSAddsOperatorAgain(t *testing.T) {
 func TestCreateEKSDeletesDNSLeftoversOfUntrackedClusters(t *testing.T) {
 	env := newTestEnv(t)
 	env.aws.dns["test-eks"] = []string{"record NS test-eks.example.com.", "public hosted zone test-eks.example.com."}
-	env.aws.dns["test-eks-workload"] = []string{"record A api.test-eks-workload.example.com."}
+	env.aws.dns["test-eks-hosted"] = []string{"record A api.test-eks-hosted.example.com."}
 	env.aws.dns["unrelated"] = []string{"record A api.unrelated.example.com."}
 
 	env.run(t, append(env.eksOperatorCreateArgs("hosted"), "--yes")...)
@@ -691,13 +691,13 @@ func TestCreateEKSDeletesDNSLeftoversOfUntrackedClusters(t *testing.T) {
 	want := []any{
 		checkedCallerIdentity{},
 		deletedClusterDNS{"example.com", "test-eks"},
-		deletedClusterDNS{"example.com", "test-eks-workload"},
+		deletedClusterDNS{"example.com", "test-eks-hosted"},
 		ensuredDNSZone{"example.com", "test-eks.example.com"},
 	}
 	if !reflect.DeepEqual(env.aws.operations, want) {
 		t.Errorf("account operations:\ngot:  %+v\nwant: %+v", env.aws.operations, want)
 	}
-	if got := env.aws.dns["test-eks-workload"]; len(got) != 0 {
+	if got := env.aws.dns["test-eks-hosted"]; len(got) != 0 {
 		t.Errorf("expected the DNS leftovers of the hosted cluster to be deleted, got %v", got)
 	}
 	if got := env.aws.dns["unrelated"]; len(got) != 1 {
@@ -965,7 +965,7 @@ func TestDestroyEKSDestroysHostedClustersFirst(t *testing.T) {
 	env.run(t, "create", "--yes")
 	infraIDs := []string{env.hypershift.clusters[0].params.InfraID, env.hypershift.clusters[1].params.InfraID}
 	created := len(env.aws.eksOperations)
-	env.aws.dns["test-eks-workload"] = []string{"record A *.apps.test-eks-workload.example.com."}
+	env.aws.dns["test-eks-hosted"] = []string{"record A *.apps.test-eks-hosted.example.com."}
 	env.aws.beforeDeleteEKSCluster = func() {
 		if got := len(env.hypershift.destroys); got != 2 {
 			t.Errorf("expected both hosted clusters to be destroyed before the EKS cluster, got %d", got)
@@ -980,8 +980,8 @@ func TestDestroyEKSDestroysHostedClustersFirst(t *testing.T) {
 		destroyed = append(destroyed, call.params)
 	}
 	wantDestroyed := []hypershift.DestroyClusterParams{
-		{Name: "test-eks-workload", InfraID: infraIDs[0], Region: testEKSRegion, BaseDomain: "example.com"},
-		{Name: "test-eks-workload-2", InfraID: infraIDs[1], Region: testEKSRegion, BaseDomain: "example.com"},
+		{Name: "test-eks-hosted", InfraID: infraIDs[0], Region: testEKSRegion, BaseDomain: "example.com"},
+		{Name: "test-eks-hosted-2", InfraID: infraIDs[1], Region: testEKSRegion, BaseDomain: "example.com"},
 	}
 	if !slices.Equal(destroyed, wantDestroyed) {
 		t.Errorf("hypershift destroy cluster:\ngot:  %+v\nwant: %+v", destroyed, wantDestroyed)
@@ -993,7 +993,7 @@ func TestDestroyEKSDestroysHostedClustersFirst(t *testing.T) {
 	}
 	env.checkEKSDeleteOperations(t, created)
 	wantAccount := []any{
-		deletedClusterDNS{"example.com", "test-eks-workload"},
+		deletedClusterDNS{"example.com", "test-eks-hosted"},
 		deletedClusterDNS{"example.com", "test-eks"},
 	}
 	if got := env.aws.operations[accountOperations:]; !slices.Equal(got, wantAccount) {
@@ -1011,10 +1011,10 @@ func TestDestroyEKSHostedClusterKeepsManagementCluster(t *testing.T) {
 	infraID := env.hostedInfraID(t)
 	eksOperations, accountOperations := len(env.aws.eksOperations), len(env.aws.operations)
 
-	env.run(t, "destroy", "--cluster", "test-eks-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-eks-hosted", "--yes")
 
 	call := single(t, env.hypershift.destroys)
-	want := hypershift.DestroyClusterParams{Name: "test-eks-workload", InfraID: infraID, Region: testEKSRegion, BaseDomain: "example.com"}
+	want := hypershift.DestroyClusterParams{Name: "test-eks-hosted", InfraID: infraID, Region: testEKSRegion, BaseDomain: "example.com"}
 	if call.params != want {
 		t.Errorf("hypershift destroy cluster:\ngot:  %+v\nwant: %+v", call.params, want)
 	}
@@ -1036,16 +1036,16 @@ func TestDestroyEKSHostedClusterWhenManagementClusterIsUnreachable(t *testing.T)
 	infraID := env.hostedInfraID(t)
 	env.cluster.apiDown = true
 
-	env.run(t, "destroy", "--cluster", "test-eks-workload", "--yes")
+	env.run(t, "destroy", "--cluster", "test-eks-hosted", "--yes")
 
 	if calls := env.hypershift.destroys; len(calls) != 0 {
 		t.Errorf("expected no hypershift destroy cluster, got %+v", calls)
 	}
-	want := hypershift.DestroyClusterParams{Name: "test-eks-workload", InfraID: infraID, Region: testEKSRegion, BaseDomain: "example.com"}
+	want := hypershift.DestroyClusterParams{Name: "test-eks-hosted", InfraID: infraID, Region: testEKSRegion, BaseDomain: "example.com"}
 	if calls := env.hypershift.infraDestroys; len(calls) != 1 || calls[0].params != want {
 		t.Errorf("hypershift destroy infra:\ngot:  %+v\nwant: %+v", calls, want)
 	}
-	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-eks-workload"); err == nil {
+	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-eks-hosted"); err == nil {
 		t.Error("expected no hosted cluster after destroy")
 	}
 }

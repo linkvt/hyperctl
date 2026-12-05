@@ -27,8 +27,8 @@ platform aws or azure
 Every cluster has a name, unique across all clusters including hosted ones. Commands select clusters by these names, and the kubeconfig contexts are named after them.
 
 
-- Standalone or management cluster: `--name`, default `$USER-karpenter`.
-- Hosted cluster: `--hosted-name`, default the first free of `<name>-workload`, `<name>-workload-2`, ..., with `<name>` shortened to keep the name within 52 characters
+- Standalone or management cluster: `--name`, default `$USER-<distribution>`, e.g. `$USER-ocp`, `$USER-eks` or `$USER-aks`, with the platform once a distribution runs on more than one, e.g. `$USER-ocp-aws`. A prompt offers `-2`, `-3`, ... for a further cluster of the same platform and distribution.
+- Hosted cluster: `--hosted-name`, default the first free of `<name>-hosted`, `<name>-hosted-2`, ..., with `<name>` shortened to keep the name within 52 characters
 
 ## Current cluster
 
