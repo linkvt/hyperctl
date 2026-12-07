@@ -203,6 +203,8 @@ type fakeAWS struct {
 	beforeClusterDNS func()
 	// ensureDNSZoneErr fails EnsureDNSZone.
 	ensureDNSZoneErr error
+	// zonesErr fails Zones.
+	zonesErr error
 	// operations are the account operations in the order they ran, as the
 	// types below.
 	operations []any
@@ -226,6 +228,10 @@ type (
 	checkedCallerIdentity struct{}
 	ensuredDNSZone        struct{ baseDomain, zone string }
 	deletedClusterDNS     struct{ baseDomain, name string }
+	listedZones           struct {
+		region string
+		n      int
+	}
 )
 
 func (f *fakeAWS) CallerIdentity(context.Context) (string, error) {
@@ -303,6 +309,10 @@ func (f *fakeAWS) EnsureDNSZone(_ context.Context, baseDomain, zone string) erro
 }
 
 func (f *fakeAWS) Zones(_ context.Context, region string, n int) ([]string, error) {
+	f.operations = append(f.operations, listedZones{region, n})
+	if f.zonesErr != nil {
+		return nil, f.zonesErr
+	}
 	return []string{region + "a", region + "b", region + "c"}[:n], nil
 }
 

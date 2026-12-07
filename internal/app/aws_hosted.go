@@ -29,6 +29,19 @@ func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, aws AWS
 		return nil
 	}
 
+	// The zones are chosen before recording the cluster, so that a failed
+	// lookup does not leave an incomplete cluster behind.
+	var zones []string
+	err = p.wait(ctx, "Choosing availability zones", func(ctx context.Context) error {
+		var err error
+		zones, err = aws.Zones(ctx, opts.Region, hostedClusterZones)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	p.done("Hosted cluster in availability zones %s", strings.Join(zones, ", "))
+
 	// The infra ID is chosen and recorded before creating the cluster, so
 	// that its AWS resources can be destroyed without the management
 	// cluster, even if creating did not complete.
@@ -42,16 +55,6 @@ func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, aws AWS
 	}); err != nil {
 		return err
 	}
-	var zones []string
-	err = p.wait(ctx, "Choosing availability zones", func(ctx context.Context) error {
-		var err error
-		zones, err = aws.Zones(ctx, opts.Region, hostedClusterZones)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	p.done("Hosted cluster in availability zones %s", strings.Join(zones, ", "))
 	p.info("Creating with AutoNode and waiting until it is available")
 	start := time.Now()
 	params := hypershift.CreateClusterParams{
