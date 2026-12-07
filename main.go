@@ -49,14 +49,21 @@ func main() {
 		}
 		return os.Interrupt
 	}); err != nil {
-		// A command hyperctl ran exited with its own code, which hyperctl
-		// passes on without a message of its own.
-		if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
-			os.Exit(exitErr.ExitCode())
-		}
-		fmt.Fprintln(os.Stderr, "Error:", err)
-		os.Exit(1)
+		os.Exit(exitStatus(err, os.Stderr))
 	}
+}
+
+// exitStatus prints the message of err unless it is empty and returns the code
+// hyperctl exits with, 1 for an error without a code of its own.
+func exitStatus(err error, stderr io.Writer) int {
+	if exitErr, ok := errors.AsType[cli.ExitCoder](err); ok {
+		if msg := err.Error(); msg != "" {
+			_, _ = fmt.Fprintln(stderr, "Error:", msg)
+		}
+		return exitErr.ExitCode()
+	}
+	_, _ = fmt.Fprintln(stderr, "Error:", err)
+	return 1
 }
 
 func run(ctx context.Context, stopped func() os.Signal) error {

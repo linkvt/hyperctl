@@ -97,6 +97,11 @@ func TestExecReportsExitCode(t *testing.T) {
 	if !ok || exitErr.ExitCode() != 3 {
 		t.Errorf("got error %v, want the exit code 3", err)
 	}
+	// hyperctl passes on the exit code of the command it ran without a message
+	// of its own, see exitStatus.
+	if exitErr.Error() != "" {
+		t.Errorf("got message %q, want none", exitErr.Error())
+	}
 	if out != "" {
 		t.Errorf("got output %q, want none", out)
 	}
