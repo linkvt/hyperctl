@@ -686,6 +686,18 @@ func TestDestroyAzureHostedStopsWhenDestroyClusterFails(t *testing.T) {
 	if out := env.run(t, "status"); !strings.Contains(out, "test-mgmt-hosted") {
 		t.Errorf("expected the hosted cluster to be kept, got:\n%s", out)
 	}
+	out := env.run(t, "list")
+	for _, want := range []string{"Installed", "Destroying"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected %q for the kept management cluster and the destroying hosted cluster, got:\n%s", want, out)
+		}
+	}
+
+	env.hypershift.destroyAzureClusterErr = nil
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
+	if _, err := env.runErr(t, "kubeconfig", "--cluster", "test-mgmt-hosted"); err == nil {
+		t.Error("expected no hosted cluster after the retried destroy")
+	}
 }
 
 func TestDestroyAzureHostedWithoutWorkloadIdentitiesFile(t *testing.T) {

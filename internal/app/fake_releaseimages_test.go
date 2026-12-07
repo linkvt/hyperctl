@@ -44,6 +44,8 @@ type fakeReleaseImages struct {
 	destroys   []installerCall
 	// beforeDestroy runs before a cluster is destroyed.
 	beforeDestroy func()
+	// destroyErr fails a cluster destruction after the installer ran.
+	destroyErr error
 }
 
 // pullCheck is a release image pull check.
@@ -115,7 +117,7 @@ func (f *fakeReleaseImages) DestroyCluster(_ context.Context, installer ocp.Inst
 		f.beforeDestroy()
 	}
 	f.destroys = append(f.destroys, installerCall{installDir: installDir})
-	return nil
+	return f.destroyErr
 }
 
 func fakeInstallerPath(cacheDir string, release ocp.Release) ocp.Installer {

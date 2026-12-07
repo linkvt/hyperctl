@@ -83,7 +83,7 @@ func resolveCreateMode(ctx context.Context, cmd *cli.Command, deps Deps, cluster
 		}
 		mgmt, _ := clusters.find(c.mgmt)
 		if !mgmt.installed() {
-			return storedCluster{}, false, incompleteError(mgmt.clusterRef)
+			return storedCluster{}, false, incompleteError(mgmt.clusterRef, mgmt.record.Phase)
 		}
 		return mgmt, true, nil
 	}
@@ -442,7 +442,7 @@ func checkNewName(clusters clusterList, c clusterRef, flag string) error {
 	case !existing.recorded && existing.clusterRef == c:
 		return nil
 	case !existing.installed():
-		return incompleteError(existing.clusterRef)
+		return incompleteError(existing.clusterRef, existing.record.Phase)
 	case flag == "name":
 		return fmt.Errorf("%s exists, add to it with --cluster %s or choose another --name", existing.name(), existing.name())
 	default:

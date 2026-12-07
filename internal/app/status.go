@@ -63,16 +63,19 @@ func runStatus(ctx context.Context, cmd *cli.Command, cluster ClusterAPI, w io.W
 	}
 	field(w, "Region", mgmt.record.Region)
 	field(w, "HyperShift", operator)
-	switch {
-	case mgmt.record.Phase != phaseInstalled:
+	switch mgmt.record.Phase {
+	case phaseInstalled:
+		if ready {
+			field(w, "API", "reachable")
+			field(w, "Kubeconfig", kubeconfig)
+		} else {
+			field(w, "API", fmt.Sprintf("unreachable, the instances may have been pruned, recreate the cluster with: hyperctl destroy --cluster %s && hyperctl create --name %s %s", mgmt.mgmt, mgmt.mgmt, mgmt.record.createFlags()))
+		}
+	default:
+		// Installing and Destroying both write the installer log.
 		if mgmt.record.distribution() == distributionOpenShift {
 			field(w, "Log", filepath.Join(sel.store.installDir(mgmt.clusterRef), ".openshift_install.log"))
 		}
-	case ready:
-		field(w, "API", "reachable")
-		field(w, "Kubeconfig", kubeconfig)
-	default:
-		field(w, "API", fmt.Sprintf("unreachable, the instances may have been pruned, recreate the cluster with: hyperctl destroy --cluster %s && hyperctl create --name %s %s", mgmt.mgmt, mgmt.mgmt, mgmt.record.createFlags()))
 	}
 
 	for _, h := range hosted {
@@ -99,6 +102,11 @@ func printHostedStatus(ctx context.Context, w io.Writer, p progress, cluster Clu
 		field(w, "Phase", "not created")
 		return
 	}
+	printPhase(w, hosted.record, "hyperctl destroy --cluster "+hosted.hosted)
+	if hosted.record.Phase == phaseDestroying {
+		// Its API may be gone already, live checks tell nothing.
+		return
+	}
 	available := "unknown"
 	overrides := map[string]string{}
 	if ready {
@@ -113,7 +121,6 @@ func printHostedStatus(ctx context.Context, w io.Writer, p progress, cluster Clu
 			return nil
 		})
 	}
-	printPhase(w, hosted.record, "hyperctl destroy --cluster "+hosted.hosted)
 	field(w, "Available", available)
 	if hosted.record.Phase == phaseInstalled {
 		field(w, "Kubeconfig", clusters.kubeconfig(hosted.clusterRef))
@@ -154,11 +161,14 @@ func printImageOverrides(w io.Writer, overrides map[string]string) {
 }
 
 // printPhase prints the phase of a cluster with the time it was reached and,
-// for incomplete clusters, how to proceed.
+// for clusters other than installed ones, how to proceed.
 func printPhase(w io.Writer, r clusterRecord, destroyCommand string) {
 	field(w, "Phase", fmt.Sprintf("%s (since %s, %s ago)",
 		r.Phase, r.UpdatedAt.Local().Format("2006-01-02 15:04"), since(r.UpdatedAt)))
-	if r.Phase != phaseInstalled {
+	switch {
+	case r.Phase == phaseDestroying:
+		field(w, "Note", fmt.Sprintf("unless hyperctl destroy is still running, it did not complete, destroy it again with: %s", destroyCommand))
+	case r.Phase != phaseInstalled:
 		field(w, "Note", fmt.Sprintf("unless hyperctl create is still running, the installation failed, destroy it with: %s", destroyCommand))
 	}
 }

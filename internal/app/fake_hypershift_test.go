@@ -31,10 +31,12 @@ type fakeHypershift struct {
 	// binaries are the paths of working hypershift binaries.
 	binaries []string
 	// installErr fails Install, createClusterErr CreateCluster and
-	// CreateAzureCluster, destroyAzureClusterErr DestroyAzureCluster.
+	// CreateAzureCluster, destroyClusterErr DestroyCluster,
+	// destroyAzureClusterErr DestroyAzureCluster.
 	installErr             error
 	createClusterErr       error
 	destroyAzureClusterErr error
+	destroyClusterErr      error
 
 	installs           []recorded[hypershift.InstallParams]
 	azureInstalls      []recorded[hypershift.InstallAzureParams]
@@ -126,6 +128,9 @@ func (c *fakeHypershiftCLI) CreateCluster(_ context.Context, params hypershift.C
 
 func (c *fakeHypershiftCLI) DestroyCluster(_ context.Context, params hypershift.DestroyClusterParams) error {
 	c.fake.destroys = append(c.fake.destroys, record(c, params))
+	if c.fake.destroyClusterErr != nil {
+		return c.fake.destroyClusterErr
+	}
 	delete(c.fake.cluster.hostedClusters, params.Name)
 	c.print("destroy")
 	return nil

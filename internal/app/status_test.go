@@ -243,6 +243,34 @@ func TestStatusShowsNoInstallerLogOfIncompleteAKSCluster(t *testing.T) {
 	}
 }
 
+// TestStatusShowsInterruptedDestroy expects the phase and the note of a
+// cluster whose destroy did not complete to say so, without claiming that it
+// is gone.
+func TestStatusShowsInterruptedDestroy(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	env.images.destroyErr = errors.New("openshift-install destroy cluster: exit status 1")
+	if _, err := env.runErr(t, "destroy", "--yes"); err == nil {
+		t.Fatal("expected the failing installer to fail destroy")
+	}
+
+	out := env.run(t, "status")
+
+	for _, want := range []string{
+		`(?m)^  Phase:\s+Destroying \(since .*\)$`,
+		`(?m)^  Note:\s+unless hyperctl destroy is still running, it did not complete, destroy it again with: hyperctl destroy --cluster test-mgmt$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("expected output to match %s, got:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"API:", "Kubeconfig:"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("expected no %q, got:\n%s", unwanted, out)
+		}
+	}
+}
+
 func TestStatusShowsHostedOnlyCleanupForIncompleteHostedInstallation(t *testing.T) {
 	env := newTestEnv(t)
 	env.hypershift.createClusterErr = errors.New("hypershift create cluster: exit status 1")
@@ -259,6 +287,34 @@ func TestStatusShowsHostedOnlyCleanupForIncompleteHostedInstallation(t *testing.
 	want := `(?m)^  Note:\s+unless hyperctl create is still running, the installation failed, destroy it with: hyperctl destroy --cluster test-mgmt-hosted$`
 	if !regexp.MustCompile(want).MatchString(out) {
 		t.Errorf("expected output to match %s, got:\n%s", want, out)
+	}
+}
+
+// TestStatusShowsDestroyingHostedCluster expects no live checks of a hosted
+// cluster that is being destroyed, its API may be gone already.
+func TestStatusShowsDestroyingHostedCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	env.hypershift.destroyClusterErr = errors.New("hypershift destroy cluster: exit status 1")
+	if _, err := env.runErr(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes"); err == nil {
+		t.Fatal("expected the failing hypershift to fail destroy")
+	}
+
+	out := env.run(t, "status", "--cluster", "test-mgmt-hosted")
+
+	for _, want := range []string{
+		`(?m)^Hosted cluster test-mgmt-hosted$`,
+		`(?m)^  Phase:\s+Destroying \(since .*\)$`,
+		`(?m)^  Note:\s+unless hyperctl destroy is still running, it did not complete, destroy it again with: hyperctl destroy --cluster test-mgmt-hosted$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("expected output to match %s, got:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"Available:", "Image overrides:", filepath.Join("hosted", "test-mgmt-hosted", "kubeconfig")} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("expected no %q, got:\n%s", unwanted, out)
+		}
 	}
 }
 
