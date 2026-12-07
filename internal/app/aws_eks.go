@@ -124,7 +124,7 @@ func (r *awsEKSCreate) installOperator(ctx context.Context, p progress, hs Hyper
 }
 
 func (r *awsEKSCreate) createHosted(ctx context.Context, p progress, hs Hypershift, opts createOptions) error {
-	return ensureHostedCluster(ctx, p, hs, r.clusters, opts, externalDNSZone(opts))
+	return ensureHostedCluster(ctx, p, hs, r.deps.AWS, r.clusters, opts, externalDNSZone(opts))
 }
 
 // externalDNSZone is the public zone for the DNS records of the hosted

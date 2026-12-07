@@ -495,6 +495,7 @@ func TestCreateEKSCreatesHostedCluster(t *testing.T) {
 	wantHosted := hypershift.CreateClusterParams{
 		Name:              "test-eks-hosted",
 		Region:            testEKSRegion,
+		Zones:             []string{testEKSRegion + "a", testEKSRegion + "b"},
 		BaseDomain:        "example.com",
 		PullSecret:        env.pullSecret,
 		ReleaseImage:      "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",

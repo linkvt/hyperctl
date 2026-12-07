@@ -706,6 +706,7 @@ func TestCreateCreatesHostedClusterWithAutoNode(t *testing.T) {
 	want := hypershift.CreateClusterParams{
 		Name:         "test-mgmt-hosted",
 		Region:       "eu-central-1",
+		Zones:        []string{"eu-central-1a", "eu-central-1b"},
 		BaseDomain:   "example.com",
 		PullSecret:   env.pullSecret,
 		ReleaseImage: "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",

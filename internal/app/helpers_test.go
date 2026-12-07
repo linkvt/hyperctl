@@ -302,6 +302,10 @@ func (f *fakeAWS) EnsureDNSZone(_ context.Context, baseDomain, zone string) erro
 	return nil
 }
 
+func (f *fakeAWS) Zones(_ context.Context, region string, n int) ([]string, error) {
+	return []string{region + "a", region + "b", region + "c"}[:n], nil
+}
+
 func (f *fakeAWS) FirstZone(_ context.Context, region string) (string, error) {
 	return region + "b", nil
 }

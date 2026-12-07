@@ -3,17 +3,22 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/linkvt/hyperctl/internal/hypershift"
 	"github.com/linkvt/hyperctl/internal/ocp"
 )
 
+// hostedClusterZones is the number of availability zones of a hosted cluster,
+// so that Karpenter can fall back to another zone without capacity.
+const hostedClusterZones = 2
+
 // ensureHostedCluster creates the hosted cluster with AutoNode and writes its
 // kubeconfig, unless it is already created. A hosted cluster on managed
 // Kubernetes has the External DNS zone externalDNSDomain, which OpenShift
 // management clusters do not use.
-func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, clusters clusterStore, opts createOptions, externalDNSDomain string) error {
+func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, aws AWSAccount, clusters clusterStore, opts createOptions, externalDNSDomain string) error {
 	c := hostedCluster(opts.Name, opts.HostedName)
 	installed, err := clusters.check(c)
 	if err != nil {
@@ -37,12 +42,23 @@ func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, cluster
 	}); err != nil {
 		return err
 	}
+	var zones []string
+	err = p.wait(ctx, "Choosing availability zones", func(ctx context.Context) error {
+		var err error
+		zones, err = aws.Zones(ctx, opts.Region, hostedClusterZones)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	p.done("Hosted cluster in availability zones %s", strings.Join(zones, ", "))
 	p.info("Creating with AutoNode and waiting until it is available")
 	start := time.Now()
 	params := hypershift.CreateClusterParams{
 		Name:         opts.HostedName,
 		InfraID:      infraID,
 		Region:       opts.Region,
+		Zones:        zones,
 		BaseDomain:   opts.BaseDomain,
 		PullSecret:   opts.PullSecret,
 		ReleaseImage: ocp.ParseRelease(opts.Release).PullSpec,

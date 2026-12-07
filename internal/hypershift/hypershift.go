@@ -76,8 +76,11 @@ func (c CLI) Install(ctx context.Context, p InstallParams) error {
 type CreateClusterParams struct {
 	Name string
 	// InfraID tags the AWS resources of the cluster, see NewInfraID.
-	InfraID      string
-	Region       string
+	InfraID string
+	Region  string
+	// Zones are the availability zones of the cluster, each with its own
+	// NodePool. Without zones hypershift uses the first zone of the region.
+	Zones        []string
 	BaseDomain   string
 	PullSecret   string
 	ReleaseImage string
@@ -108,6 +111,11 @@ func (c CLI) CreateCluster(ctx context.Context, p CreateClusterParams) error {
 		"--auto-node",
 		"--wait",
 		"--timeout", createClusterTimeout.String(),
+	}
+	if len(p.Zones) > 0 {
+		// One NAT gateway is enough for a development cluster, hypershift
+		// creates one per zone otherwise.
+		args = append(args, "--zones", strings.Join(p.Zones, ","), "--single-nat-gateway")
 	}
 	if p.ExternalDNSDomain != "" {
 		args = append(args, "--external-dns-domain", p.ExternalDNSDomain)
