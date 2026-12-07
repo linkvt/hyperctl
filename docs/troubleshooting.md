@@ -22,6 +22,14 @@ hyperctl destroy --cluster <name>
 
 If only the hosted cluster failed, destroy the hosted cluster. The management cluster is kept and `create` adds a new hosted cluster to it.
 
+## A destroy failed or was interrupted
+
+```
+previous destruction of management cluster <name> did not complete, destroy it again
+```
+
+The cluster stays in the `Destroying` phase with the record the retry needs: the pull secret, the infra ID and, for an Azure hosted cluster, its shared resources. Run `destroy` again. Repeating it is safe, also when the cloud resources are already gone.
+
 ## The management cluster is unreachable
 
 `status` shows `API: unreachable`, typically because the cloud account's cleanup pruned the instances. Recreate the cluster with the command `hyperctl status` prints: it destroys the cluster and creates it again with the same name and distribution.

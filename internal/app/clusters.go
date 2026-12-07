@@ -17,6 +17,7 @@ type clusterPhase string
 const (
 	phaseInstalling clusterPhase = "Installing"
 	phaseInstalled  clusterPhase = "Installed"
+	phaseDestroying clusterPhase = "Destroying"
 )
 
 // clusterRecord is what hyperctl remembers about a management or hosted
@@ -152,8 +153,8 @@ func newClusterStore(dirs xdg.Dirs) clusterStore {
 	return clusterStore{root: filepath.Join(dirs.Data, "clusters")}
 }
 
-// check reports whether a cluster is installed. A cluster whose creation
-// did not complete must be destroyed before creating it again.
+// check reports whether a cluster is installed. Any other phase must be
+// destroyed before creating the cluster again.
 func (s clusterStore) check(c clusterRef) (bool, error) {
 	record, found, err := s.load(c)
 	switch {
@@ -162,13 +163,20 @@ func (s clusterStore) check(c clusterRef) (bool, error) {
 	case record.Phase == phaseInstalled:
 		return true, nil
 	default:
-		return false, incompleteError(c)
+		return false, incompleteError(c, record.Phase)
 	}
 }
 
-// incompleteError explains that a cluster whose creation did not complete
-// must be destroyed first.
-func incompleteError(c clusterRef) error {
+// incompleteError explains why a cluster that is not installed cannot be used:
+// its destruction or creation did not complete. A record without a phase
+// counts as an incomplete creation.
+func incompleteError(c clusterRef, phase clusterPhase) error {
+	if phase == phaseDestroying {
+		if c.isHosted() {
+			return fmt.Errorf("previous destruction of hosted cluster %s did not complete, destroy it again", c.hosted)
+		}
+		return fmt.Errorf("previous destruction of management cluster %s did not complete, destroy it again", c.mgmt)
+	}
 	if c.isHosted() {
 		return fmt.Errorf("previous creation of hosted cluster %s did not complete, destroy it first", c.hosted)
 	}
@@ -249,14 +257,19 @@ func (s clusterStore) recordBaseDomain(c clusterRef, baseDomain string) error {
 }
 
 // destroying returns the record of a cluster to destroy and whether it
-// exists. Without a record, creating the cluster never started and its
-// directory is removed.
+// exists, recording that destroying it started. Without a record, creating the
+// cluster never started and its directory is removed. A record of a failed
+// destroy is kept, a retry needs it.
 func (s clusterStore) destroying(c clusterRef) (clusterRecord, bool, error) {
 	record, found, err := s.load(c)
-	if err != nil || found {
+	if err != nil {
 		return record, found, err
 	}
-	return clusterRecord{}, false, s.forget(c)
+	if !found {
+		return clusterRecord{}, false, s.forget(c)
+	}
+	record.Phase = phaseDestroying
+	return record, true, s.save(c, record)
 }
 
 // forget removes everything kept for a destroyed cluster.

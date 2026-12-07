@@ -59,6 +59,11 @@ func TestClusterStoreCheck(t *testing.T) {
 			phase:     phaseInstalling,
 			wantError: "previous installation of management cluster mgmt did not complete, destroy it first",
 		},
+		"destroying management cluster": {
+			cluster:   managementCluster("mgmt"),
+			phase:     phaseDestroying,
+			wantError: "previous destruction of management cluster mgmt did not complete, destroy it again",
+		},
 		"installed hosted cluster": {
 			cluster:       hostedCluster("mgmt", "workload"),
 			phase:         phaseInstalled,
@@ -68,6 +73,11 @@ func TestClusterStoreCheck(t *testing.T) {
 			cluster:   hostedCluster("mgmt", "workload"),
 			phase:     phaseInstalling,
 			wantError: "previous creation of hosted cluster workload did not complete, destroy it first",
+		},
+		"destroying hosted cluster": {
+			cluster:   hostedCluster("mgmt", "workload"),
+			phase:     phaseDestroying,
+			wantError: "previous destruction of hosted cluster workload did not complete, destroy it again",
 		},
 	}
 	for name, tc := range tests {
@@ -227,6 +237,32 @@ func TestClusterStoreDestroyingWithoutRecord(t *testing.T) {
 	}
 }
 
+// TestClusterStoreDestroyingMarksDestroying expects the record to say
+// Destroying while the cluster is destroyed, so that list and status don't
+// claim it is installed. The record is kept, as a retry needs it.
+func TestClusterStoreDestroyingMarksDestroying(t *testing.T) {
+	store := newClusterStore(xdg.Dirs{Data: t.TempDir()})
+	c := hostedCluster("mgmt", "workload")
+	if err := store.begin(c, clusterRecord{Platform: platformAWS, InfraID: "workload-abcde"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.markInstalled(c); err != nil {
+		t.Fatal(err)
+	}
+
+	record, found, err := store.destroying(c)
+
+	if err != nil || !found {
+		t.Fatalf("expected a record, got found=%v err=%v", found, err)
+	}
+	if record.Phase != phaseDestroying || record.InfraID != "workload-abcde" {
+		t.Errorf("expected a Destroying record with the infra ID, got %+v", record)
+	}
+	if saved, found, err := store.load(c); err != nil || !found || saved.Phase != phaseDestroying {
+		t.Errorf("expected a saved Destroying record, got %+v, found=%v err=%v", saved, found, err)
+	}
+}
+
 func TestClusterStoreForget(t *testing.T) {
 	store := newClusterStore(xdg.Dirs{Data: t.TempDir()})
 	mgmt := managementCluster("mgmt")
@@ -343,7 +379,7 @@ func TestClusterStoreLoadsExistingRecords(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, found, err := store.destroying(tc.cluster)
+			got, found, err := store.load(tc.cluster)
 			if err != nil || !found {
 				t.Fatalf("expected a record, got found=%v err=%v", found, err)
 			}

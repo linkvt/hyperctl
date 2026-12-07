@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -114,6 +115,63 @@ func TestDestroyDestroysHostedAndManagementCluster(t *testing.T) {
 	}
 }
 
+// TestDestroyMarksManagementClusterDestroying expects list to show the
+// cluster as Destroying while it is destroyed, and to keep that phase until a
+// later destroy finishes it.
+func TestDestroyMarksManagementClusterDestroying(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	env.images.destroyErr = errors.New("openshift-install destroy cluster: exit status 1")
+
+	if _, err := env.runErr(t, "destroy", "--yes"); err == nil {
+		t.Fatal("expected the failing installer to fail destroy")
+	}
+
+	out := env.run(t, "list")
+	if want := `(?m)^\* test-mgmt\s+aws\s+openshift\s+management\s+Destroying$`; !regexp.MustCompile(want).MatchString(out) {
+		t.Errorf("expected output to match %s, got:\n%s", want, out)
+	}
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+	)
+	if want := "previous destruction of management cluster test-mgmt did not complete, destroy it again"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("expected error %q, got %v", want, err)
+	}
+
+	env.images.destroyErr = nil
+	env.run(t, "destroy", "--yes")
+
+	if _, err := os.Stat(filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt")); !os.IsNotExist(err) {
+		t.Errorf("expected cluster data to be removed, stat error: %v", err)
+	}
+}
+
+// TestDestroyMarksHostedClusterDestroying expects the hosted cluster to show
+// as Destroying while it is destroyed, and its management cluster to stay
+// installed.
+func TestDestroyMarksHostedClusterDestroying(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+	env.hypershift.destroyClusterErr = errors.New("hypershift destroy cluster: exit status 1")
+
+	if _, err := env.runErr(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes"); err == nil {
+		t.Fatal("expected the failing hypershift to fail destroy")
+	}
+
+	out := env.run(t, "list")
+	for _, want := range []string{
+		`(?m)^\* test-mgmt\s+aws\s+openshift\s+management\s+Installed$`,
+		`(?m)^  └─ test-mgmt-hosted\s+Destroying$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("expected output to match %s, got:\n%s", want, out)
+		}
+	}
+}
+
 // TestDestroyCurrentHostedClusterKeepsManagementCluster expects the
 // management cluster to become current.
 func TestDestroyCurrentHostedClusterKeepsManagementCluster(t *testing.T) {
@@ -161,6 +219,9 @@ func TestDestroyRequiresConfirmationWhenNotInteractive(t *testing.T) {
 	}
 	if got := len(env.images.destroys); got != 0 {
 		t.Errorf("expected no destroy calls, got %d", got)
+	}
+	if out := env.run(t, "list"); !strings.Contains(out, "Installed") {
+		t.Errorf("expected the cluster to stay installed, got:\n%s", out)
 	}
 }
 
