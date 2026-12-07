@@ -706,6 +706,7 @@ func TestCreateCreatesHostedClusterWithAutoNode(t *testing.T) {
 	want := hypershift.CreateClusterParams{
 		Name:         "test-mgmt-hosted",
 		Region:       "eu-central-1",
+		Zones:        []string{"eu-central-1a", "eu-central-1b"},
 		BaseDomain:   "example.com",
 		PullSecret:   env.pullSecret,
 		ReleaseImage: "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
@@ -715,6 +716,30 @@ func TestCreateCreatesHostedClusterWithAutoNode(t *testing.T) {
 	}
 	if want := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/install/auth/kubeconfig"); call.kubeconfig != want {
 		t.Errorf("hypershift KUBECONFIG: got %q, want %q", call.kubeconfig, want)
+	}
+}
+
+func TestCreateHostedClusterZoneLookupFailureLeavesNoRecord(t *testing.T) {
+	env := newTestEnv(t)
+	env.aws.zonesErr = errors.New("listing availability zones of eu-central-1: access denied")
+
+	_, err := env.runErr(t, "create", "--distribution", "openshift", "--platform", "aws",
+		"--release", "5.1.0-ec.0",
+		"--region", "eu-central-1",
+		"--base-domain", "example.com",
+		"--name", "test-mgmt",
+		"--pull-secret", env.pullSecret,
+	)
+
+	if err == nil || !strings.Contains(err.Error(), "access denied") {
+		t.Fatalf("expected the zone lookup error, got %v", err)
+	}
+	if len(env.hypershift.clusters) != 0 {
+		t.Errorf("expected no hosted cluster, got %+v", env.hypershift.clusters)
+	}
+	hostedDir := filepath.Join(env.home, ".local/share/hyperctl/clusters/test-mgmt/hosted/test-mgmt-hosted")
+	if _, err := os.Stat(hostedDir); !os.IsNotExist(err) {
+		t.Errorf("expected no record of the hosted cluster, got %v", err)
 	}
 }
 

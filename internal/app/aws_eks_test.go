@@ -445,6 +445,7 @@ func TestCreateEKSCreatesHostedCluster(t *testing.T) {
 	wantAccount := []any{
 		checkedCallerIdentity{},
 		ensuredDNSZone{"example.com", "test-eks.example.com"},
+		listedZones{testEKSRegion, 2},
 	}
 	if !reflect.DeepEqual(env.aws.operations, wantAccount) {
 		t.Errorf("account operations:\ngot:  %+v\nwant: %+v", env.aws.operations, wantAccount)
@@ -495,6 +496,7 @@ func TestCreateEKSCreatesHostedCluster(t *testing.T) {
 	wantHosted := hypershift.CreateClusterParams{
 		Name:              "test-eks-hosted",
 		Region:            testEKSRegion,
+		Zones:             []string{testEKSRegion + "a", testEKSRegion + "b"},
 		BaseDomain:        "example.com",
 		PullSecret:        env.pullSecret,
 		ReleaseImage:      "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
@@ -650,7 +652,8 @@ func TestCreateEKSAddsSecondHostedCluster(t *testing.T) {
 		t.Errorf("expected the EKS cluster to be created only once, got operations %+v", env.aws.eksOperations)
 	}
 	zone := ensuredDNSZone{"example.com", "test-eks.example.com"}
-	wantAccount := []any{checkedCallerIdentity{}, zone, checkedCallerIdentity{}, zone}
+	zones := listedZones{testEKSRegion, 2}
+	wantAccount := []any{checkedCallerIdentity{}, zone, zones, checkedCallerIdentity{}, zone, zones}
 	if !reflect.DeepEqual(env.aws.operations, wantAccount) {
 		t.Errorf("account operations:\ngot:  %+v\nwant: %+v", env.aws.operations, wantAccount)
 	}
@@ -693,6 +696,7 @@ func TestCreateEKSDeletesDNSLeftoversOfUntrackedClusters(t *testing.T) {
 		deletedClusterDNS{"example.com", "test-eks"},
 		deletedClusterDNS{"example.com", "test-eks-hosted"},
 		ensuredDNSZone{"example.com", "test-eks.example.com"},
+		listedZones{testEKSRegion, 2},
 	}
 	if !reflect.DeepEqual(env.aws.operations, want) {
 		t.Errorf("account operations:\ngot:  %+v\nwant: %+v", env.aws.operations, want)

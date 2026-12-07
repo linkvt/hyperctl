@@ -101,7 +101,7 @@ func (r *awsOpenShiftCreate) installOperator(ctx context.Context, p progress, hs
 }
 
 func (r *awsOpenShiftCreate) createHosted(ctx context.Context, p progress, hs Hypershift, opts createOptions) error {
-	return ensureHostedCluster(ctx, p, hs, r.clusters, opts, "")
+	return ensureHostedCluster(ctx, p, hs, r.deps.AWS, r.clusters, opts, "")
 }
 
 // ensureMgmtCluster installs the management cluster unless it is installed.

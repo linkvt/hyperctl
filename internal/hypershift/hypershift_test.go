@@ -145,6 +145,33 @@ func TestCLICommands(t *testing.T) {
 				"--timeout", "45m0s",
 			}}},
 		},
+		"create cluster with zones": {
+			run: func(ctx context.Context, c CLI) error {
+				return c.CreateCluster(ctx, CreateClusterParams{
+					Name:         "workload",
+					InfraID:      "workload-abcde",
+					Region:       "eu-central-1",
+					Zones:        []string{"eu-central-1a", "eu-central-1b"},
+					BaseDomain:   "example.com",
+					PullSecret:   "/pull-secret.json",
+					ReleaseImage: "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
+				})
+			},
+			want: []processtest.Call{{Path: testPath, Env: testEnv, Args: []string{"create", "cluster", "aws",
+				"--name", "workload",
+				"--infra-id", "workload-abcde",
+				"--region", "eu-central-1",
+				"--base-domain", "example.com",
+				"--pull-secret", "/pull-secret.json",
+				"--release-image", "quay.io/openshift-release-dev/ocp-release:5.1.0-ec.0-x86_64",
+				"--node-pool-replicas", "1",
+				"--auto-node",
+				"--wait",
+				"--timeout", "45m0s",
+				"--zones", "eu-central-1a,eu-central-1b",
+				"--single-nat-gateway",
+			}}},
+		},
 		"create cluster with SSH key": {
 			run: func(ctx context.Context, c CLI) error {
 				return c.CreateCluster(ctx, CreateClusterParams{

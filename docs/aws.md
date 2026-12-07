@@ -33,6 +33,8 @@ Auto Mode starts and sizes the nodes itself, so there are no size options: `--in
 
 OpenShift clusters: the size prompt offers the standard OpenShift cluster (3 control plane and 3 worker nodes across the zones of the region) and compact clusters with 1 worker in one zone. `--workers 0` or `1` also makes a compact cluster.
 
+Hosted clusters span the first two availability zones of the region. HyperShift creates a private and a public subnet and a NodePool of 1 node per zone, so the cluster starts with 2 workers, and hyperctl asks for a single NAT gateway. Karpenter can then fall back to the other zone when one has no capacity for an instance type.
+
 ## Shared resources
 
 EKS clusters share nothing of their own. With HyperShift, on OpenShift and EKS, `create` creates an S3 bucket for the OIDC documents of hosted clusters if it's missing, by default `$USER-hypershift-oidc`. Its objects are publicly readable.
