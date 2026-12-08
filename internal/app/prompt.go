@@ -17,8 +17,9 @@ import (
 )
 
 // promptCreateOptions asks for every value not given as a flag, prefilled
-// with the current value, and for the SSH key if askSSHKey is set.
-func promptCreateOptions(ctx context.Context, p progress, cmd *cli.Command, client releases.Client, run platformCreate, target createTarget, opts *createOptions, askSSHKey bool) error {
+// with the current value, and for the SSH key if askSSHKey is set. The base
+// domain is chosen from baseDomains if there are several candidates.
+func promptCreateOptions(ctx context.Context, p progress, cmd *cli.Command, client releases.Client, run platformCreate, target createTarget, opts *createOptions, askSSHKey bool, baseDomains []string) error {
 	if run.needsRelease() && target.creates() && !cmd.IsSet("release") {
 		release, err := promptRelease(ctx, p, client, opts.Release)
 		if err != nil {
@@ -45,6 +46,14 @@ func promptCreateOptions(ctx context.Context, p progress, cmd *cli.Command, clie
 		{"pull-secret", "Pull secret file", "", &opts.PullSecret, true, record.PullSecret},
 	} {
 		if cmd.IsSet(input.flag) || (input.release && !run.needsRelease()) || input.recorded != "" {
+			continue
+		}
+		if input.flag == "base-domain" && len(baseDomains) > 0 {
+			var options []huh.Option[string]
+			for _, domain := range baseDomains {
+				options = append(options, huh.NewOption(domain, domain))
+			}
+			fields = append(fields, huh.NewSelect[string]().Title(input.title).Description("There are several public DNS zones").Options(options...).Value(input.value))
 			continue
 		}
 		field := huh.NewInput().Title(input.title).Value(input.value).Validate(requireValue)

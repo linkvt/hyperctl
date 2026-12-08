@@ -17,7 +17,7 @@ import (
 
 const (
 	testAzureLocation   = "germanywestcentral"
-	testAzureBaseDomain = "azure.autoscaling-dev.devcluster.openshift.com"
+	testAzureBaseDomain = "azure.example.com"
 	testAzureDNSZone    = "tester-hyperctl." + testAzureBaseDomain
 
 	roleContributor = "b24988ac-6180-42a0-ab88-20f7382dd24c"
@@ -332,6 +332,7 @@ func TestCreateAzureRecordsDistributionOfManagementCluster(t *testing.T) {
 // secret of the operator, so that the next run installs it with the same.
 func TestCreateAzureKeepsValuesOfAddedOperator(t *testing.T) {
 	env := newTestEnv(t)
+	env.azure.baseZones = append(env.azure.baseZones, azureaccount.DNSZone{Name: "other.example.com", ResourceGroup: "os4-common"})
 	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--setup", "standalone", "--region", testAzureLocation, "--name", "test-aks")
 	env.run(t, "create", "--setup", "management", "--pull-secret", env.pullSecret, "--base-domain", "other.example.com")
 
@@ -421,7 +422,7 @@ func TestCreateAzureUsesSharedResourcesFromConfig(t *testing.T) {
   location: germanywestcentral
   resourceGroup: vlink-autonode-persistent
   oidcStorageAccount: vlinkautonodeoidc
-  dnsZone: vlink-mgmt.azure.autoscaling-dev.devcluster.openshift.com
+  dnsZone: vlink-mgmt.azure.example.com
 `, 0o600)
 
 	env.run(t, "create", "--platform", "azure", "--distribution", "aks", "--release", "5.1.0-ec.0", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
@@ -432,7 +433,7 @@ func TestCreateAzureUsesSharedResourcesFromConfig(t *testing.T) {
 	if _, found := env.azure.oidcIssuers["vlinkautonodeoidc"]; !found {
 		t.Errorf("expected the configured OIDC storage account, got %v", env.azure.oidcIssuers)
 	}
-	if got := single(t, env.hypershift.azureInstalls).params.ExternalDNSDomain; got != "vlink-mgmt.azure.autoscaling-dev.devcluster.openshift.com" {
+	if got := single(t, env.hypershift.azureInstalls).params.ExternalDNSDomain; got != "vlink-mgmt.azure.example.com" {
 		t.Errorf("expected the configured DNS zone, got %s", got)
 	}
 }

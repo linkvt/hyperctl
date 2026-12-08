@@ -70,6 +70,26 @@ func TestNormalizeDomain(t *testing.T) {
 	}
 }
 
+func TestPublicZoneNames(t *testing.T) {
+	zone := func(name string, private bool) r53types.HostedZone {
+		return r53types.HostedZone{Name: aws.String(name), Config: &r53types.HostedZoneConfig{PrivateZone: private}}
+	}
+	zones := []r53types.HostedZone{
+		zone("b.example.com.", false),
+		zone("local.", true),
+		zone("A.example.com.", false),
+		zone("b.example.com.", false),
+		{Name: aws.String("no-config.example.com.")},
+	}
+
+	got := publicZoneNames(zones)
+
+	want := []string{"a.example.com", "b.example.com", "no-config.example.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestPublicZoneID(t *testing.T) {
 	zone := func(id, name string, private bool) r53types.HostedZone {
 		return r53types.HostedZone{Id: aws.String(id), Name: aws.String(name), Config: &r53types.HostedZoneConfig{PrivateZone: private}}

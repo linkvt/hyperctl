@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -15,10 +16,6 @@ import (
 	"github.com/linkvt/hyperctl/internal/oidc"
 	"github.com/linkvt/hyperctl/internal/xdg"
 )
-
-// defaultAzureBaseDomainResourceGroup holds the public DNS zone of the
-// default Azure base domain.
-const defaultAzureBaseDomainResourceGroup = "os4-common"
 
 // storageAccountMaxLen is the maximum length of an Azure storage account name.
 const storageAccountMaxLen = 24
@@ -61,8 +58,9 @@ type azureShared struct {
 }
 
 // newAzureShared names the shared Azure resources after the config, with
-// defaults derived from $USER.
-func newAzureShared(dirs xdg.Dirs, cfg config, subscription azureaccount.Subscription, baseDomain, location string) (azureShared, error) {
+// defaults derived from $USER. The base domain and its resource group are
+// empty when destroying shared resources, see findBaseDomainZone.
+func newAzureShared(dirs xdg.Dirs, cfg config, subscription azureaccount.Subscription, baseDomain, baseDomainResourceGroup, location string) (azureShared, error) {
 	user := os.Getenv("USER")
 	if user == "" {
 		return azureShared{}, errors.New("USER is not set, it names the shared Azure resources")
@@ -73,19 +71,74 @@ func newAzureShared(dirs xdg.Dirs, cfg config, subscription azureaccount.Subscri
 		Location:                    location,
 		ResourceGroup:               cmp.Or(cfg.Azure.ResourceGroup, user+"-hyperctl"),
 		BaseDomain:                  baseDomain,
-		BaseDomainResourceGroup:     cmp.Or(cfg.Azure.BaseDomainResourceGroup, defaultAzureBaseDomainResourceGroup),
+		BaseDomainResourceGroup:     baseDomainResourceGroup,
 		OIDCStorageAccount:          cmp.Or(cfg.Azure.OIDCStorageAccount, defaultStorageAccount(user)),
-		DNSZone:                     cmp.Or(cfg.Azure.DNSZone, user+"-hyperctl."+baseDomain),
+		DNSZone:                     cfg.Azure.DNSZone,
 		ServicePrincipal:            user + "-hyperctl",
 		CredentialsFile:             azureCredentialsFile(dirs),
 		ExternalDNSServicePrincipal: user + "-hyperctl-external-dns",
 		ExternalDNSCredentialsFile:  filepath.Join(dir, "external-dns-credentials.json"),
 		SigningKeyFile:              filepath.Join(dir, "serviceaccount-signer.private"),
 	}
-	if !strings.HasSuffix(s.DNSZone, "."+baseDomain) {
+	if baseDomain != "" && s.DNSZone == "" {
+		s.DNSZone = user + "-hyperctl." + baseDomain
+	}
+	if baseDomain != "" && !strings.HasSuffix(s.DNSZone, "."+baseDomain) {
 		return azureShared{}, fmt.Errorf("DNS zone %s is not a subdomain of the base domain %s", s.DNSZone, baseDomain)
 	}
 	return s, nil
+}
+
+// dnsZoneNames returns the names of the zones.
+func dnsZoneNames(zones []azureaccount.DNSZone) []string {
+	names := make([]string, len(zones))
+	for i, z := range zones {
+		names[i] = z.Name
+	}
+	return names
+}
+
+// dnsZoneGroups returns the resource groups that hold a zone with the name,
+// sorted. A name can exist in several resource groups.
+func dnsZoneGroups(zones []azureaccount.DNSZone, name string) []string {
+	var groups []string
+	for _, z := range zones {
+		if strings.EqualFold(z.Name, name) {
+			groups = append(groups, z.ResourceGroup)
+		}
+	}
+	slices.Sort(groups)
+	return slices.Compact(groups)
+}
+
+// pickZoneGroup picks the resource group of a zone from the groups that hold
+// it: the configured one if it holds the zone, else the only one. It returns
+// "" if no group holds the zone and fails if several do.
+func pickZoneGroup(zone string, groups []string, configured string) (string, error) {
+	switch {
+	case slices.ContainsFunc(groups, func(g string) bool { return strings.EqualFold(g, configured) }):
+		return configured, nil
+	case len(groups) == 0:
+		return "", nil
+	case len(groups) == 1:
+		return groups[0], nil
+	}
+	return "", fmt.Errorf("DNS zone %s exists in several resource groups: %s, set azure.baseDomainResourceGroup", zone, strings.Join(groups, ", "))
+}
+
+// externalDNSZones returns the candidates for the External DNS zone of the
+// shared resource group: its zones that are a subdomain of another zone,
+// sorted.
+func externalDNSZones(zones []azureaccount.DNSZone, resourceGroup string) []string {
+	names := dnsZoneNames(zones)
+	var candidates []string
+	for _, z := range zones {
+		if _, found := parentZone(names, z.Name); found && strings.EqualFold(z.ResourceGroup, resourceGroup) {
+			candidates = append(candidates, z.Name)
+		}
+	}
+	slices.Sort(candidates)
+	return candidates
 }
 
 // azureCredentialsFile holds the credentials of the service principal the
@@ -362,13 +415,15 @@ func destroyAzureShared(ctx context.Context, p progress, account AzureAccount, d
 		return err
 	}
 	p.done("Deleted service principal %s", s.ExternalDNSServicePrincipal)
-	err = p.wait(ctx, "Deleting the delegation of "+s.DNSZone, func(ctx context.Context) error {
-		return account.DeleteDNSRecord(ctx, s.BaseDomainResourceGroup, s.BaseDomain, azureaccount.DNSRecord{Name: s.delegationRecord(), Type: "NS"})
-	})
-	if err != nil {
-		return err
+	if s.BaseDomain != "" {
+		err = p.wait(ctx, "Deleting the delegation of "+s.DNSZone, func(ctx context.Context) error {
+			return account.DeleteDNSRecord(ctx, s.BaseDomainResourceGroup, s.BaseDomain, azureaccount.DNSRecord{Name: s.delegationRecord(), Type: "NS"})
+		})
+		if err != nil {
+			return err
+		}
+		p.done("Deleted the NS record %s in %s", s.delegationRecord(), s.BaseDomain)
 	}
-	p.done("Deleted the NS record %s in %s", s.delegationRecord(), s.BaseDomain)
 	err = p.wait(ctx, "Deleting resource group "+s.ResourceGroup, func(ctx context.Context) error {
 		return account.DeleteResourceGroups(ctx, s.ResourceGroup)
 	})

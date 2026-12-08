@@ -39,9 +39,16 @@ type platform interface {
 // the platform and what earlier steps found out for later ones. The driver
 // calls the steps in their declaration order.
 type platformCreate interface {
-	// defaultRegion and defaultBaseDomain are used unless given as flags.
+	// defaultRegion and defaultBaseDomain, the one of the config file, are
+	// used unless given as flags.
 	defaultRegion() string
 	defaultBaseDomain() string
+	// baseDomains returns the public DNS zones that can be the base domain,
+	// the zones of clusters below another zone excluded.
+	baseDomains(ctx context.Context) ([]string, error)
+	// rememberBaseDomain sets the base domain in the config file values, as a
+	// default for later runs.
+	rememberBaseDomain(cfg *config, baseDomain string)
 	// needsRelease reports whether the cluster needs a release, a pull
 	// secret and a base domain.
 	needsRelease() bool

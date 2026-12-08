@@ -7,7 +7,7 @@ On Azure, hyperctl creates an AKS cluster and hosted clusters with `hypershift`.
 - The Azure CLI `az`, logged in with `az login`. hyperctl uses its credentials and its default subscription (`az account set` changes it). The login needs permission to create resource groups and AKS clusters, e.g. Contributor.
 - With HyperShift:
   - Also permission to create role assignments on the subscription, e.g. Owner, and app registrations in Entra ID.
-  - A public Azure DNS zone for the base domain, by default `azure.autoscaling-dev.devcluster.openshift.com` in resource group `os4-common`.
+  - A public Azure DNS zone for the base domain. See [Base domain](configuration.md#base-domain) for how `create` finds it and its resource group.
   - A pull secret.
 
 Azure AutoNode requires the standalone karpenter-operator, so `--standalone-karpenter-operator=false` is rejected.

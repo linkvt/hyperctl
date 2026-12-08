@@ -255,6 +255,27 @@ func selectClusterRecords(records []r53types.ResourceRecordSet, baseDomain, name
 	return selected
 }
 
+// PublicZones returns the names of the public hosted zones, sorted and
+// without trailing dot.
+func (a *Account) PublicZones(ctx context.Context) ([]string, error) {
+	zones, err := a.hostedZones(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return publicZoneNames(zones), nil
+}
+
+func publicZoneNames(zones []r53types.HostedZone) []string {
+	var names []string
+	for _, z := range zones {
+		if z.Config == nil || !z.Config.PrivateZone {
+			names = append(names, normalizeDomain(aws.ToString(z.Name)))
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
 func (a *Account) hostedZones(ctx context.Context) ([]r53types.HostedZone, error) {
 	var zones []r53types.HostedZone
 	pages := route53.NewListHostedZonesPaginator(a.route53, &route53.ListHostedZonesInput{})

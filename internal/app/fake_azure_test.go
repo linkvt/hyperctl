@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -32,6 +33,13 @@ type fakeAzure struct {
 	// oidcIssuers maps storage accounts to their documents.
 	oidcIssuers map[string]map[string][]byte
 	dnsZones    map[string]bool
+	// baseZones are public DNS zones that exist before any cluster, DNSZones
+	// lists them together with the zones EnsureDNSZone created.
+	baseZones []azureaccount.DNSZone
+	// dnsZonesErr fails DNSZones.
+	dnsZonesErr error
+	// dnsZoneListings counts DNSZones calls.
+	dnsZoneListings int
 	// dnsRecords maps resourceGroup/zone to its records.
 	dnsRecords  map[string][]azureaccount.DNSRecord
 	aksClusters []azureaccount.AKSClusterParams
@@ -64,6 +72,7 @@ func newFakeAzure() *fakeAzure {
 		applications:   map[string]string{},
 		oidcIssuers:    map[string]map[string][]byte{},
 		dnsZones:       map[string]bool{},
+		baseZones:      []azureaccount.DNSZone{{Name: testAzureBaseDomain, ResourceGroup: "os4-common"}},
 		dnsRecords:     map[string][]azureaccount.DNSRecord{},
 	}
 }
@@ -155,6 +164,19 @@ func (f *fakeAzure) EnsureOIDCIssuer(_ context.Context, resourceGroup, storageAc
 func (f *fakeAzure) EnsureDNSZone(_ context.Context, resourceGroup, zone string) ([]string, error) {
 	f.dnsZones[resourceGroup+"/"+zone] = true
 	return []string{"ns1.example.net.", "ns2.example.net."}, nil
+}
+
+func (f *fakeAzure) DNSZones(context.Context) ([]azureaccount.DNSZone, error) {
+	f.dnsZoneListings++
+	if f.dnsZonesErr != nil {
+		return nil, f.dnsZonesErr
+	}
+	zones := slices.Clone(f.baseZones)
+	for _, key := range slices.Sorted(maps.Keys(f.dnsZones)) {
+		resourceGroup, zone, _ := strings.Cut(key, "/")
+		zones = append(zones, azureaccount.DNSZone{Name: zone, ResourceGroup: resourceGroup})
+	}
+	return zones, nil
 }
 
 func (f *fakeAzure) EnsureNSRecord(_ context.Context, resourceGroup, zone, name string, nameServers []string) error {

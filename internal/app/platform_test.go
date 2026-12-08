@@ -36,7 +36,7 @@ func TestAWSCreateOptions(t *testing.T) {
 	}{
 		"built-in defaults": {
 			user: "tester",
-			want: awsOptionsView{region: "us-east-2", baseDomain: defaultBaseDomain, oidcBucket: "tester-hypershift-oidc", size: openshiftSize{"m6i.xlarge", 3}},
+			want: awsOptionsView{region: "us-east-2", oidcBucket: "tester-hypershift-oidc", size: openshiftSize{"m6i.xlarge", 3}},
 		},
 		"from the config file": {
 			user: "tester",
@@ -46,16 +46,16 @@ func TestAWSCreateOptions(t *testing.T) {
 		"last used region": {
 			user: "tester",
 			st:   state{LastRegions: lastRegions{AWS: "eu-north-1", Azure: "eastus"}},
-			want: awsOptionsView{region: "eu-north-1", baseDomain: defaultBaseDomain, oidcBucket: "tester-hypershift-oidc", size: openshiftSize{"m6i.xlarge", 3}},
+			want: awsOptionsView{region: "eu-north-1", oidcBucket: "tester-hypershift-oidc", size: openshiftSize{"m6i.xlarge", 3}},
 		},
 		"flags override the config file": {
 			args: []string{"--oidc-bucket", "flag-oidc", "--instance-type", "m6i.large", "--workers", "0"},
 			user: "tester",
 			cfg:  config{OIDCBucket: "config-oidc", MgmtInstanceType: "m6i.xlarge", MgmtWorkers: &workers},
-			want: awsOptionsView{region: "us-east-2", baseDomain: defaultBaseDomain, oidcBucket: "flag-oidc", size: openshiftSize{"m6i.large", 0}},
+			want: awsOptionsView{region: "us-east-2", oidcBucket: "flag-oidc", size: openshiftSize{"m6i.large", 0}},
 		},
 		"no OIDC bucket without USER": {
-			want:        awsOptionsView{region: "us-east-2", baseDomain: defaultBaseDomain, size: openshiftSize{"m6i.xlarge", 3}},
+			want:        awsOptionsView{region: "us-east-2", size: openshiftSize{"m6i.xlarge", 3}},
 			wantMissing: []string{"--oidc-bucket"},
 		},
 	}
@@ -90,7 +90,7 @@ func TestAWSEKSCreateOptions(t *testing.T) {
 	}{
 		"built-in defaults": {
 			setup: setupStandalone,
-			want:  awsOptionsView{region: "us-east-2", baseDomain: defaultBaseDomain},
+			want:  awsOptionsView{region: "us-east-2"},
 		},
 		"from the config file": {
 			setup: setupStandalone,
@@ -100,7 +100,7 @@ func TestAWSEKSCreateOptions(t *testing.T) {
 		"last used region": {
 			setup: setupStandalone,
 			st:    state{LastRegions: lastRegions{AWS: "eu-north-1"}},
-			want:  awsOptionsView{region: "eu-north-1", baseDomain: defaultBaseDomain},
+			want:  awsOptionsView{region: "eu-north-1"},
 		},
 		"rejects the OIDC bucket": {
 			args:    []string{"--oidc-bucket", "my-oidc"},
@@ -145,7 +145,7 @@ func TestAzureCreateOptions(t *testing.T) {
 		wantErr string
 	}{
 		"built-in defaults": {
-			want: azureOptionsView{region: "westus3", baseDomain: defaultAzureBaseDomain, size: aksSize{"Standard_D4s_v5", 3}},
+			want: azureOptionsView{region: "westus3", size: aksSize{"Standard_D4s_v5", 3}},
 		},
 		"from the config file": {
 			cfg:  config{Azure: azureConfig{Location: "eastus", BaseDomain: "azure.example.com", MgmtVMSize: "Standard_D8s_v5", MgmtNodes: 2}},
@@ -153,12 +153,12 @@ func TestAzureCreateOptions(t *testing.T) {
 		},
 		"last used location": {
 			st:   state{LastRegions: lastRegions{AWS: "eu-north-1", Azure: "germanywestcentral"}},
-			want: azureOptionsView{region: "germanywestcentral", baseDomain: defaultAzureBaseDomain, size: aksSize{"Standard_D4s_v5", 3}},
+			want: azureOptionsView{region: "germanywestcentral", size: aksSize{"Standard_D4s_v5", 3}},
 		},
 		"flags override the config file": {
 			args: []string{"--instance-type", "Standard_D2s_v5", "--workers", "5"},
 			cfg:  config{Azure: azureConfig{MgmtVMSize: "Standard_D8s_v5", MgmtNodes: 2}},
-			want: azureOptionsView{region: "westus3", baseDomain: defaultAzureBaseDomain, size: aksSize{"Standard_D2s_v5", 5}},
+			want: azureOptionsView{region: "westus3", size: aksSize{"Standard_D2s_v5", 5}},
 		},
 		"rejects the OIDC bucket": {
 			args:    []string{"--oidc-bucket", "my-oidc"},
@@ -188,6 +188,48 @@ func TestAzureCreateOptions(t *testing.T) {
 			}
 			if got := r.missing(); len(got) != 0 {
 				t.Errorf("missing: got %v, want none", got)
+			}
+		})
+	}
+}
+
+func TestRememberBaseDomain(t *testing.T) {
+	t.Setenv("USER", "tester")
+	tests := map[string]struct {
+		run  func(t *testing.T) platformCreate
+		cfg  config
+		want config
+	}{
+		"aws": {
+			run: func(t *testing.T) platformCreate {
+				run, err := awsPlatform{}.newCreate(parseCreateFlags(t), state{}, config{}, setupHosted, distributionOpenShift)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return run
+			},
+			want: config{BaseDomain: "chosen.example.com"},
+		},
+		"azure saves only the domain": {
+			run: func(t *testing.T) platformCreate {
+				run, err := azurePlatform{}.newCreate(parseCreateFlags(t), state{}, config{}, setupHosted, distributionAKS)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return run
+			},
+			cfg:  config{Azure: azureConfig{BaseDomainResourceGroup: "set-by-user"}},
+			want: config{Azure: azureConfig{BaseDomain: "chosen.example.com", BaseDomainResourceGroup: "set-by-user"}},
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := tc.cfg
+
+			tc.run(t).rememberBaseDomain(&cfg, "chosen.example.com")
+
+			if cfg != tc.want {
+				t.Errorf("got %+v, want %+v", cfg, tc.want)
 			}
 		})
 	}

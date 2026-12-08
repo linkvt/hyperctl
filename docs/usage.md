@@ -54,7 +54,7 @@ The release applies only to the clusters the run creates. A new hosted cluster t
 
 The existing cluster decides the platform, the distribution and the values it recorded: region, base domain and pull secret. `create` doesn't ask for recorded values, and flags with other values are rejected, also `--platform` and `--distribution`. `--instance-type` and `--workers` only apply to new clusters.
 
-A standalone AKS or EKS cluster has no recorded base domain and pull secret yet. Adding the HyperShift operator to it asks for them, or takes the flags, and records them for later runs.
+A standalone AKS or EKS cluster has no recorded base domain and pull secret yet. Adding the HyperShift operator to it asks for the pull secret, or takes the flag, and detects the base domain from the DNS zones or asks for it, and records them for later runs.
 
 <details>
 <summary>Recording: add a hosted cluster to the current cluster</summary>

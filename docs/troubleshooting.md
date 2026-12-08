@@ -49,6 +49,14 @@ The token expires, so repeat this when the check fails again.
 
 `hyperctl create`, `openshift-install` and the HyperShift operator need IAM user credentials. If you're in an `rh-aws-saml-login` shell, leave it and unset the `AWS_*` session variables. See [AWS prerequisites](aws.md#prerequisites).
 
+## The base domain isn't found
+
+`create` fails with `no public DNS zone found`, or can't list the zones: the account has no public Route53 zone or Azure DNS zone, or the login may not list them.
+Create the zone or pass `--base-domain`.
+With several zones and no terminal, `create` asks for `--base-domain` as well.
+On Azure, a zone the login can't list, or a zone that exists in several resource groups, needs `azure.baseDomainResourceGroup` in the config file.
+See [Base domain](configuration.md#base-domain).
+
 ## EKS: Unauthorized
 
 The kubeconfig of an EKS cluster runs `aws eks get-token` with your current AWS credentials, and only the identity that created the cluster and the IAM role `<account-id>-admin` have access. `oc` or `kubectl` fail when the credentials are wrong:
