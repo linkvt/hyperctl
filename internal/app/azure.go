@@ -301,8 +301,8 @@ func (r *azureCreate) createHosted(ctx context.Context, p progress, hs Hypershif
 	return ensureAzureHostedCluster(ctx, p, r.deps.Azure, hs, r.clusters, opts, r.shared)
 }
 
-func (a azurePlatform) destroyHosted(ctx context.Context, p progress, hs Hypershift, _ bool, mgmt, hosted string) error {
-	return destroyAzureHostedCluster(ctx, p, a.deps, a.dirs, a.clusters, hs, mgmt, hosted)
+func (a azurePlatform) destroyHosted(ctx context.Context, p progress, hs Hypershift, _, force bool, mgmt, hosted string) error {
+	return destroyAzureHostedCluster(ctx, p, force, a.deps, a.dirs, a.clusters, hs, mgmt, hosted)
 }
 
 func (a azurePlatform) destroyMgmt(ctx context.Context, p progress, _ bool, name string) error {

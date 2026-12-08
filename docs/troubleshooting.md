@@ -36,6 +36,12 @@ The cluster stays in the `Destroying` phase with the record the retry needs: the
 
 `destroy` still deletes the cloud resources of its hosted clusters, using the infra IDs that hyperctl recorded.
 
+## A hosted cluster isn't finalized
+
+`destroy` fails with `hostedcluster wasn't finalized, aborting delete` although the management cluster answers: it can't run the operator that removes the finalizers, typically because its nodes are gone.
+
+`destroy --force` removes the finalizers and deletes the cloud resources by the infra ID that hyperctl recorded. Cleanup the operator would have done is skipped, so check the account for leftovers.
+
 ## The release image can't be pulled
 
 `create` checks the pull secret before creating anything. For CI release images (`registry.ci.openshift.org`) it prints how to add a CI registry token to the pull secret:

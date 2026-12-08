@@ -27,8 +27,9 @@ type platform interface {
 	// Each run skips the steps the setup does not need.
 	newCreate(cmd *cli.Command, st state, cfg config, setup setup, distribution string) (platformCreate, error)
 	// destroyHosted destroys a hosted cluster with hs, which runs against its
-	// management cluster.
-	destroyHosted(ctx context.Context, p progress, hs Hypershift, yes bool, mgmt, hosted string) error
+	// management cluster. With force it removes the finalizers of the hosted
+	// cluster instead of waiting for its operator to clean up.
+	destroyHosted(ctx context.Context, p progress, hs Hypershift, yes, force bool, mgmt, hosted string) error
 	destroyMgmt(ctx context.Context, p progress, yes bool, name string) error
 	// destroyShared destroys the resources that the clusters share. If there
 	// is anything to destroy, it asks for confirmation unless yes is set.

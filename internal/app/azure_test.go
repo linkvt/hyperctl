@@ -671,6 +671,22 @@ func TestDestroyAzureHostedDestroysHostedCluster(t *testing.T) {
 	}
 }
 
+// TestDestroyAzureForcesHostedCluster expects --force to reach hypershift,
+// which removes the finalizers of a hosted cluster that its operator can't
+// clean up.
+func TestDestroyAzureForcesHostedCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.createAzureClusters(t)
+	want := env.azureDestroyParams(t)
+	want.Force = true
+
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes", "--force")
+
+	if got := single(t, env.hypershift.azureDestroys).params; got != want {
+		t.Errorf("hypershift destroy cluster:\ngot:  %+v\nwant: %+v", got, want)
+	}
+}
+
 func TestDestroyAzureHostedStopsWhenDestroyClusterFails(t *testing.T) {
 	env := newTestEnv(t)
 	env.createAzureClusters(t)

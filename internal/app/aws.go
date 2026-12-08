@@ -337,8 +337,8 @@ func untrackedClusterNames(clusters clusterStore, opts createOptions) ([]string,
 	return names, nil
 }
 
-func (a awsPlatform) destroyHosted(ctx context.Context, p progress, hs Hypershift, yes bool, mgmt, hosted string) error {
-	return destroyHostedCluster(ctx, p, yes, a.deps, hs, a.clusters, mgmt, hosted)
+func (a awsPlatform) destroyHosted(ctx context.Context, p progress, hs Hypershift, yes, force bool, mgmt, hosted string) error {
+	return destroyHostedCluster(ctx, p, yes, force, a.deps, hs, a.clusters, mgmt, hosted)
 }
 
 func (a awsPlatform) destroyMgmt(ctx context.Context, p progress, yes bool, name string) error {

@@ -193,6 +193,7 @@ hyperctl destroy --cluster <name>    # another one
 - Destroying a management cluster destroys its hosted clusters first.
 - It asks for confirmation; without a terminal it requires `--yes`.
 - If the management cluster is unreachable, the cloud resources of its hosted clusters are still deleted.
+- With `--force`, a hosted cluster is destroyed even when the management cluster can't run the operator that cleans it up.
 - While a destroy runs, `list` and `status` show the cluster as `Destroying`; if it is interrupted, run `destroy` again.
 
 <details>

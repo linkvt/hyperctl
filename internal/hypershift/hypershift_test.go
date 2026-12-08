@@ -238,6 +238,20 @@ func TestCLICommands(t *testing.T) {
 				"--base-domain", "example.com",
 			}}},
 		},
+		"destroy cluster with force": {
+			run: func(ctx context.Context, c CLI) error {
+				params := testDestroyParams
+				params.Force = true
+				return c.DestroyCluster(ctx, params)
+			},
+			want: []processtest.Call{{Path: testPath, Env: testEnv, Args: []string{"destroy", "cluster", "aws",
+				"--name", "workload",
+				"--infra-id", "workload-abcde",
+				"--region", "eu-central-1",
+				"--base-domain", "example.com",
+				"--force",
+			}}},
+		},
 		"destroy infra": {
 			run: func(ctx context.Context, c CLI) error {
 				return c.DestroyInfra(ctx, testDestroyParams)
@@ -356,6 +370,21 @@ func TestCLICommands(t *testing.T) {
 				"--azure-creds", "/azure/credentials.json",
 				"--location", "eastus",
 				"--dns-zone-rg-name", "os4-common",
+			}}},
+		},
+		"destroy Azure cluster with force": {
+			run: func(ctx context.Context, c CLI) error {
+				params := testAzureDestroyParams
+				params.Force = true
+				return c.DestroyAzureCluster(ctx, params)
+			},
+			want: []processtest.Call{{Path: testPath, Env: testEnv, Args: []string{"destroy", "cluster", "azure",
+				"--name", "workload",
+				"--infra-id", "workload-abcde",
+				"--azure-creds", "/azure/credentials.json",
+				"--location", "eastus",
+				"--dns-zone-rg-name", "os4-common",
+				"--force",
 			}}},
 		},
 		"destroy Azure infra": {

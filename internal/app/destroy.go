@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -21,6 +22,7 @@ func destroyCommand(deps Deps) *cli.Command {
 		Flags: []cli.Flag{
 			clusterFlag(),
 			&cli.BoolFlag{Name: "yes", Usage: "Do not ask anything, also not for confirmation"},
+			&cli.BoolFlag{Name: "force", Usage: "Remove the finalizers of a hosted cluster whose operator can't clean up, e.g. when its management cluster has no nodes"},
 			&cli.StringFlag{Name: "hypershift", Usage: "Path to the hypershift binary (default: from the config file or PATH)"},
 			&cli.StringFlag{Name: "platform", Usage: "Platform of the shared resources to destroy, aws or azure"},
 		},
@@ -37,6 +39,9 @@ func runDestroy(ctx context.Context, cmd *cli.Command, deps Deps) error {
 		}
 		if cmd.IsSet("cluster") {
 			return errors.New("--cluster does not apply to destroy shared")
+		}
+		if cmd.IsSet("force") {
+			return errors.New("--force does not apply to destroy shared")
 		}
 		return runDestroyShared(ctx, cmd, deps)
 	}
@@ -59,6 +64,9 @@ func runDestroy(ctx context.Context, cmd *cli.Command, deps Deps) error {
 	targets := sel.hostedClusters()
 	if !sel.cluster.isHosted() {
 		targets = append(targets, sel.cluster)
+	}
+	if cmd.IsSet("force") && !slices.ContainsFunc(targets, storedCluster.isHosted) {
+		return errors.New("--force only applies to hosted clusters")
 	}
 	if !cmd.Bool("yes") {
 		if !deps.Interactive {
@@ -83,7 +91,7 @@ func runDestroy(ctx context.Context, cmd *cli.Command, deps Deps) error {
 					return err
 				}
 			}
-			err = platform.destroyHosted(ctx, p, hs, cmd.Bool("yes"), c.mgmt, c.hosted)
+			err = platform.destroyHosted(ctx, p, hs, cmd.Bool("yes"), cmd.Bool("force"), c.mgmt, c.hosted)
 		} else {
 			p.step("Management cluster %s", c.mgmt)
 			err = platform.destroyMgmt(ctx, p, cmd.Bool("yes"), c.mgmt)

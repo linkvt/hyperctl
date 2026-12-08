@@ -90,7 +90,7 @@ func ensureHostedCluster(ctx context.Context, p progress, hs Hypershift, aws AWS
 
 // destroyHostedCluster destroys an AWS hosted cluster with hypershift, only
 // its AWS resources if the management cluster is unreachable.
-func destroyHostedCluster(ctx context.Context, p progress, yes bool, deps Deps, hs Hypershift, clusters clusterStore, mgmt, hosted string) error {
+func destroyHostedCluster(ctx context.Context, p progress, yes, force bool, deps Deps, hs Hypershift, clusters clusterStore, mgmt, hosted string) error {
 	c := hostedCluster(mgmt, hosted)
 	record, found, err := clusters.destroying(c)
 	if err != nil {
@@ -105,6 +105,7 @@ func destroyHostedCluster(ctx context.Context, p progress, yes bool, deps Deps, 
 		InfraID:    record.InfraID,
 		Region:     record.Region,
 		BaseDomain: record.BaseDomain,
+		Force:      force,
 	}
 	var ready bool
 	_ = p.wait(ctx, "Checking the management cluster API", func(ctx context.Context) error {
