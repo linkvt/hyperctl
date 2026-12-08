@@ -7,7 +7,7 @@ On AWS, hyperctl installs OpenShift clusters with `openshift-install`, creates E
 - An AWS IAM user's credentials. Temporary credentials, e.g. from `rh-aws-saml-login`, are rejected.
   - hyperctl and `openshift-install` use the default AWS credential chain (`AWS_PROFILE`, `AWS_*` variables, `~/.aws`).
   - With HyperShift, the operator writes OIDC documents to S3 and, on EKS, External DNS writes DNS records, both with the `[default]` profile of `~/.aws/credentials` (or `AWS_SHARED_CREDENTIALS_FILE`). That profile must hold the credentials of the same account as the ones hyperctl uses, and be IAM user credentials as well, see [Troubleshooting](troubleshooting.md#hypershift-and-the-default-aws-profile).
-- OpenShift, and EKS with HyperShift: a public Route53 zone for the base domain, by default `autoscaling-dev.devcluster.openshift.com`.
+- OpenShift, and EKS with HyperShift: a public Route53 zone for the base domain. See [Base domain](configuration.md#base-domain) for how `create` finds it.
 - OpenShift, and EKS with HyperShift: a pull secret.
 - EKS: the `aws` CLI in `PATH`, and permission to create EKS clusters, VPCs and IAM roles. The kubeconfig of an EKS cluster gets its token from `aws eks get-token`, so use the cluster with the same AWS identity that created it, see [Troubleshooting](troubleshooting.md#eks-unauthorized).
 - With HyperShift, the EC2 Spot service-linked role in the account. `create` checks for it and prints the command to create it if it's missing.

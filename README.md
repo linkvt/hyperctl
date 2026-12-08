@@ -2,6 +2,7 @@
 
 > [!NOTE]
 > This code base is heavily AI-generated.
+> It is a tool for Red Hat developers, tested only against the AWS account and Azure subscription of the autoscaling team. Expect to adjust it for other cloud accounts.
 
 Interactive CLI that creates clusters for Karpenter development:
 

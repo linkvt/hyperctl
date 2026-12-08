@@ -42,7 +42,7 @@ func createCommand(deps Deps) *cli.Command {
 			&cli.StringFlag{Name: "platform", Usage: "Cloud platform of new clusters, aws or azure; the distributions eks and aks imply it, openshift needs it (default: asked for together with the distribution)"},
 			&cli.StringFlag{Name: "distribution", Usage: "Kubernetes distribution of new clusters: openshift (on aws), eks (on aws) or aks (on azure); required without a prompt when creating a cluster (default: asked for together with the platform, adding to a cluster takes it from that cluster)"},
 			&cli.StringFlag{Name: "region", Usage: "AWS region or Azure location, e.g. westus3 or germanywestcentral (default: last used, AWS profile region or " + defaultAzureLocation + ")"},
-			&cli.StringFlag{Name: "base-domain", Usage: "Base domain with a public DNS zone (default: " + defaultBaseDomain + ", on Azure " + defaultAzureBaseDomain + ")"},
+			&cli.StringFlag{Name: "base-domain", Usage: "Base domain with a public DNS zone (default: the existing cluster's, the config file's or the only public DNS zone of the account; asked for if there are several)"},
 			&cli.StringFlag{Name: "cluster", Usage: "Existing cluster to add the HyperShift operator and a hosted cluster to (default: the current cluster unless --name is set)"},
 			&cli.StringFlag{Name: "name", Usage: "Name of a new standalone or management cluster, lowercase letters, digits and hyphens, at most 52 characters (default: $USER-<distribution>, e.g. $USER-ocp, $USER-eks or $USER-aks, with the platform once the distribution runs on more than one)"},
 			&cli.StringFlag{Name: "pull-secret", Usage: "Path to the pull secret file (default: ~/.openshift/pull-secret-latest.json)"},
@@ -177,8 +177,9 @@ func trackCurrent(dirs xdg.Dirs, clusters clusterStore, c clusterRef) error {
 }
 
 // resolveCreateOptions takes values from flags, prompts for missing ones if it
-// may prompt and falls back to defaults otherwise. The SSH key is only asked
-// once and then saved to the config file.
+// may prompt and falls back to defaults otherwise. The SSH key and the choice
+// of a base domain among several are only asked once and then saved to the
+// config file.
 func resolveCreateOptions(ctx context.Context, p progress, cmd *cli.Command, deps Deps, dirs xdg.Dirs, st state, cfg config, target createTarget, run platformCreate) (createOptions, error) {
 	defaults, err := defaultCreateOptions(target, st, cfg, run)
 	if err != nil {
@@ -201,17 +202,37 @@ func resolveCreateOptions(ctx context.Context, p progress, cmd *cli.Command, dep
 	if !target.creates() {
 		opts.Release = ""
 	}
+	// Without a base domain from a flag, an existing cluster or the config
+	// file, it is the public DNS zone of the account.
+	var baseDomainChoices []string
+	if opts.BaseDomain == "" && !cmd.IsSet("base-domain") && run.needsRelease() {
+		if baseDomainChoices, err = detectBaseDomain(ctx, p, run, &opts); err != nil {
+			return createOptions{}, err
+		}
+		if len(baseDomainChoices) > 0 && !prompts(cmd, deps) {
+			return createOptions{}, fmt.Errorf("missing required values: --base-domain, there are several public DNS zones: %s", strings.Join(baseDomainChoices, ", "))
+		}
+	}
 	if prompts(cmd, deps) {
 		// The SSH key applies to the clusters the run creates.
 		askSSHKey := !cmd.IsSet("ssh-key") && cfg.SSHKey == nil && target.creates()
-		if err := promptCreateOptions(ctx, p, cmd, releases.Client{BaseURL: deps.ReleasesURL}, run, target, &opts, askSSHKey); err != nil {
+		if err := promptCreateOptions(ctx, p, cmd, releases.Client{BaseURL: deps.ReleasesURL}, run, target, &opts, askSSHKey, baseDomainChoices); err != nil {
 			return createOptions{}, err
 		}
 		if err := confirmCreateOptions(ctx, target, run, opts); err != nil {
 			return createOptions{}, err
 		}
+		// The choice of the base domain and the SSH key are only asked once.
+		save := false
 		if askSSHKey {
 			cfg.SSHKey = &opts.SSHKey
+			save = true
+		}
+		if len(baseDomainChoices) > 0 {
+			run.rememberBaseDomain(&cfg, opts.BaseDomain)
+			save = true
+		}
+		if save {
 			if err := saveConfig(dirs.Config, cfg); err != nil {
 				return createOptions{}, err
 			}

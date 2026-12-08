@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice/v8"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
@@ -31,6 +32,12 @@ type DNSRecord struct {
 	// Type is the record type, e.g. "A" or "NS".
 	Type     string
 	Metadata map[string]string
+}
+
+// DNSZone is a public DNS zone of the subscription.
+type DNSZone struct {
+	Name          string
+	ResourceGroup string
 }
 
 // AKSClusterParams configure an AKS management cluster.
@@ -150,6 +157,48 @@ func (a *Account) EnsureDNSZone(ctx context.Context, resourceGroup, zone string)
 		nameServers = append(nameServers, deref(ns))
 	}
 	return nameServers, nil
+}
+
+// DNSZones lists the public DNS zones of the subscription.
+func (a *Account) DNSZones(ctx context.Context) ([]DNSZone, error) {
+	subscriptionID, err := a.subscriptionID()
+	if err != nil {
+		return nil, err
+	}
+	client, err := armdns.NewZonesClient(subscriptionID, a.cred, nil)
+	if err != nil {
+		return nil, err
+	}
+	var zones []DNSZone
+	pager := client.NewListPager(nil)
+	for pager.More() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("listing DNS zones: %w", err)
+		}
+		for _, z := range page.Value {
+			if zone, ok := publicDNSZone(z); ok {
+				zones = append(zones, zone)
+			}
+		}
+	}
+	return zones, nil
+}
+
+// publicDNSZone returns the zone and its resource group, which the resource
+// ID holds, unless the zone is private.
+func publicDNSZone(z *armdns.Zone) (DNSZone, bool) {
+	if z == nil || z.Name == nil || z.ID == nil {
+		return DNSZone{}, false
+	}
+	if z.Properties != nil && z.Properties.ZoneType != nil && *z.Properties.ZoneType == armdns.ZoneTypePrivate {
+		return DNSZone{}, false
+	}
+	id, err := arm.ParseResourceID(*z.ID)
+	if err != nil {
+		return DNSZone{}, false
+	}
+	return DNSZone{Name: strings.ToLower(*z.Name), ResourceGroup: id.ResourceGroupName}, true
 }
 
 // EnsureNSRecord sets the name servers of an NS record set.

@@ -19,8 +19,6 @@ import (
 	"github.com/linkvt/hyperctl/internal/xdg"
 )
 
-const defaultBaseDomain = "autoscaling-dev.devcluster.openshift.com"
-
 // AWSAccount are the AWS account operations hyperctl uses.
 type AWSAccount interface {
 	// CallerIdentity returns the ARN of the credentials in use.
@@ -39,6 +37,8 @@ type AWSAccount interface {
 	FirstZone(ctx context.Context, region string) (string, error)
 	// Zones returns the first n available availability zones of a region.
 	Zones(ctx context.Context, region string, n int) ([]string, error)
+	// PublicZones returns the names of the public DNS zones.
+	PublicZones(ctx context.Context) ([]string, error)
 	// ClusterDNS describes the DNS entries of a cluster with the given name.
 	ClusterDNS(ctx context.Context, baseDomain, name string) ([]string, error)
 	// DeleteClusterDNS deletes the DNS entries of a cluster with the given name.
@@ -120,7 +120,19 @@ func (b awsBase) defaultRegion() string {
 }
 
 func (b awsBase) defaultBaseDomain() string {
-	return cmp.Or(b.cfg.BaseDomain, defaultBaseDomain)
+	return b.cfg.BaseDomain
+}
+
+func (b awsBase) baseDomains(ctx context.Context) ([]string, error) {
+	zones, err := b.deps.AWS.PublicZones(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return topLevelZones(zones), nil
+}
+
+func (b awsBase) rememberBaseDomain(cfg *config, baseDomain string) {
+	cfg.BaseDomain = baseDomain
 }
 
 func (b awsBase) regionPrompt() (string, string) {

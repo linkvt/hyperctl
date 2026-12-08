@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -201,8 +202,13 @@ type fakeAWS struct {
 	dns map[string][]string
 	// beforeClusterDNS runs before the DNS entries of a cluster are looked up.
 	beforeClusterDNS func()
+	// publicZones are the public DNS zones, EnsureDNSZone adds the zones it
+	// creates.
+	publicZones []string
 	// ensureDNSZoneErr fails EnsureDNSZone.
 	ensureDNSZoneErr error
+	// publicZonesErr fails PublicZones.
+	publicZonesErr error
 	// zonesErr fails Zones.
 	zonesErr error
 	// operations are the account operations in the order they ran, as the
@@ -217,6 +223,7 @@ func newFakeAWS() *fakeAWS {
 		callerARN:     testIAMUserARN,
 		publicBuckets: map[string]string{},
 		dns:           map[string][]string{},
+		publicZones:   []string{"example.com"},
 		networks:      map[string]awsaccount.EKSNetwork{},
 		roles:         map[string]awsaccount.EKSRoleARNs{},
 		clusters:      map[string]fakeEKSCluster{},
@@ -226,6 +233,7 @@ func newFakeAWS() *fakeAWS {
 // Operations of the fake AWS account. They hold the parameters of the calls.
 type (
 	checkedCallerIdentity struct{}
+	listedPublicZones     struct{}
 	ensuredDNSZone        struct{ baseDomain, zone string }
 	deletedClusterDNS     struct{ baseDomain, name string }
 	listedZones           struct {
@@ -303,9 +311,20 @@ func (f *fakeAWS) EnsureDNSZone(_ context.Context, baseDomain, zone string) erro
 	if f.ensureDNSZoneErr != nil {
 		return f.ensureDNSZoneErr
 	}
+	if !slices.Contains(f.publicZones, zone) {
+		f.publicZones = append(f.publicZones, zone)
+	}
 	name := strings.TrimSuffix(zone, "."+baseDomain)
 	f.dns[name] = []string{"record NS " + zone + ".", "public hosted zone " + zone + "."}
 	return nil
+}
+
+func (f *fakeAWS) PublicZones(context.Context) ([]string, error) {
+	f.operations = append(f.operations, listedPublicZones{})
+	if f.publicZonesErr != nil {
+		return nil, f.publicZonesErr
+	}
+	return slices.Clone(f.publicZones), nil
 }
 
 func (f *fakeAWS) Zones(_ context.Context, region string, n int) ([]string, error) {

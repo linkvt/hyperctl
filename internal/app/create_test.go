@@ -130,7 +130,7 @@ func TestCreateUsesDefaultsForMissingValues(t *testing.T) {
 	if installConfig.Metadata.Name != "tester-ocp" {
 		t.Errorf("metadata.name: got %q", installConfig.Metadata.Name)
 	}
-	if installConfig.BaseDomain != "autoscaling-dev.devcluster.openshift.com" {
+	if installConfig.BaseDomain != "example.com" {
 		t.Errorf("baseDomain: got %q", installConfig.BaseDomain)
 	}
 	if installConfig.Platform.AWS.Region != "us-east-2" {
