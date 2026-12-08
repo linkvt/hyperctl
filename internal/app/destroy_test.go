@@ -44,6 +44,60 @@ func TestDestroyHostedDestroysOnlyHostedCluster(t *testing.T) {
 	}
 }
 
+// TestDestroyForcesHostedCluster expects --force to reach hypershift, which
+// removes the finalizers of a hosted cluster that its operator can't clean up.
+func TestDestroyForcesHostedCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes", "--force")
+
+	if got := single(t, env.hypershift.destroys).params.Force; !got {
+		t.Error("expected hypershift destroy cluster to force the destruction")
+	}
+}
+
+func TestDestroyDoesNotForceHostedClusterWithoutFlag(t *testing.T) {
+	env := newTestEnv(t)
+	env.createClusters(t)
+
+	env.run(t, "destroy", "--cluster", "test-mgmt-hosted", "--yes")
+
+	if got := single(t, env.hypershift.destroys).params.Force; got {
+		t.Error("expected hypershift destroy cluster not to force the destruction")
+	}
+}
+
+// TestDestroyRejectsForceWithoutHostedCluster expects --force to be rejected
+// for a cluster without hosted clusters, before anything is destroyed.
+func TestDestroyRejectsForceWithoutHostedCluster(t *testing.T) {
+	env := newTestEnv(t)
+	env.run(t, "create", "--distribution", "openshift", "--platform", "aws", "--setup", "management",
+		"--release", "5.1.0-ec.0", "--region", "eu-central-1", "--name", "test-mgmt", "--pull-secret", env.pullSecret)
+
+	_, err := env.runErr(t, "destroy", "--force", "--yes")
+
+	if err == nil || !strings.Contains(err.Error(), "--force only applies to hosted clusters") {
+		t.Errorf("expected --force to be rejected, got %v", err)
+	}
+	if got := len(env.images.destroys); got != 0 {
+		t.Errorf("expected no cluster destroyed, got %v", env.images.destroys)
+	}
+}
+
+func TestDestroySharedRejectsForce(t *testing.T) {
+	env := newTestEnv(t)
+
+	_, err := env.runErr(t, "destroy", "shared", "--platform", "aws", "--force", "--yes")
+
+	if err == nil || !strings.Contains(err.Error(), "--force does not apply to destroy shared") {
+		t.Errorf("expected --force to be rejected, got %v", err)
+	}
+	if len(env.aws.deletedBuckets) != 0 {
+		t.Errorf("expected no bucket deleted, got %v", env.aws.deletedBuckets)
+	}
+}
+
 // TestDestroyDoesNotSaveHypershiftFromFlag expects destroy to use the
 // --hypershift binary for its run and to leave the config file alone.
 func TestDestroyDoesNotSaveHypershiftFromFlag(t *testing.T) {

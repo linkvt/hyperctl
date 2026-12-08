@@ -135,16 +135,23 @@ type DestroyClusterParams struct {
 	InfraID    string
 	Region     string
 	BaseDomain string
+	// Force removes the finalizers of the hosted cluster instead of waiting
+	// for the HyperShift operator to clean up, see DestroyCluster.
+	Force bool
 }
 
 // DestroyCluster destroys an AWS hosted cluster and its cloud resources.
 func (c CLI) DestroyCluster(ctx context.Context, p DestroyClusterParams) error {
-	return c.run(ctx, "destroy", "cluster", "aws",
+	args := []string{"destroy", "cluster", "aws",
 		"--name", p.Name,
 		"--infra-id", p.InfraID,
 		"--region", p.Region,
 		"--base-domain", p.BaseDomain,
-	)
+	}
+	if p.Force {
+		args = append(args, "--force")
+	}
+	return c.run(ctx, args...)
 }
 
 // DestroyInfra destroys the AWS infrastructure and IAM resources of a hosted

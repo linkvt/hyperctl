@@ -154,18 +154,26 @@ type DestroyAzureParams struct {
 	// DNSZoneResourceGroup holds the public DNS zone of the base domain. Only
 	// DestroyAzureCluster uses it.
 	DNSZoneResourceGroup string
+	// Force removes the finalizers of the hosted cluster instead of waiting
+	// for the HyperShift operator to clean up. Only DestroyAzureCluster uses
+	// it.
+	Force bool
 }
 
 // DestroyAzureCluster deletes an Azure hosted cluster and then its
 // infrastructure, see DestroyAzureInfra.
 func (c CLI) DestroyAzureCluster(ctx context.Context, p DestroyAzureParams) error {
-	return c.run(ctx, "destroy", "cluster", "azure",
+	args := []string{"destroy", "cluster", "azure",
 		"--name", p.Name,
 		"--infra-id", p.InfraID,
 		"--azure-creds", p.CredentialsFile,
 		"--location", p.Location,
 		"--dns-zone-rg-name", p.DNSZoneResourceGroup,
-	)
+	}
+	if p.Force {
+		args = append(args, "--force")
+	}
+	return c.run(ctx, args...)
 }
 
 // DestroyAzureInfra deletes the resource groups of a hosted cluster by its

@@ -271,7 +271,7 @@ func workloadIdentityName(hosted, component, infraID string) string {
 // its infrastructure if the management cluster is unreachable, then the
 // Azure resources that only hyperctl knows about and the workload
 // identities.
-func destroyAzureHostedCluster(ctx context.Context, p progress, deps Deps, dirs xdg.Dirs, clusters clusterStore, hs Hypershift, mgmt, hosted string) error {
+func destroyAzureHostedCluster(ctx context.Context, p progress, force bool, deps Deps, dirs xdg.Dirs, clusters clusterStore, hs Hypershift, mgmt, hosted string) error {
 	c := hostedCluster(mgmt, hosted)
 	record, found, err := clusters.destroying(c)
 	if err != nil {
@@ -288,6 +288,7 @@ func destroyAzureHostedCluster(ctx context.Context, p progress, deps Deps, dirs 
 		CredentialsFile:      azureCredentialsFile(dirs),
 		Location:             record.Region,
 		DNSZoneResourceGroup: record.Azure.BaseDomainResourceGroup,
+		Force:                force,
 	}
 	start := time.Now()
 	var ready bool
